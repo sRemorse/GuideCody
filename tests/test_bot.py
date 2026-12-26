@@ -11,7 +11,7 @@ from guidecody_bot.embeds import GuideEmbed, clip
 from guidecody_bot.manager import Manager, ManagerError
 
 from guidecody.service import make_server
-from tests.test_guidecody import install_mod
+from tests.test_guidecody import TWLD, install_mod, make_wld
 
 TOKEN = "t" * 32
 GUILD, ROLE, OWNER = 10, 20, 30
@@ -197,6 +197,23 @@ async def test_changing_mods_of_an_existing_world_warns_first(bot, cody, monkeyp
     done = Recorder(bot, pressed=True)
     await who.button("Change the mods").callback(done)
     assert cody.store.get("modded").mods == ["1000002"] and "next time the world starts" in done.text
+
+
+async def test_importing_a_modded_world(bot, cody, monkeypatch):
+    popup = (await run(bot, "world import")).seen[0][2]
+
+    def upload(name, data):
+        async def read():
+            return data
+        return SimpleNamespace(filename=name, size=len(data), read=read)
+    popup.files._values = [upload("a.wld", make_wld()), upload("a.twld", TWLD)]
+    fill(popup, name="")
+    who = Recorder(bot, pressed=True)
+    await popup.on_submit(who)
+    assert "Imported Our World" in who.text and "Set the mods" in who.text and "Expert" in who.text
+    # Its mods were there when it was made, so setting them the first time isn't a change to warn about.
+    monkeypatch.setattr("guidecody.core.look_up", lambda ids: {i: f"Mod {i}" for i in ids})
+    assert not cody.compare_mods("our-world", "1000001")["played"]
 
 
 async def test_updates_and_restores_are_owner_only(bot):

@@ -44,6 +44,7 @@ Type `/panel` in a channel to post the control panel. These commands do the same
 | `/status` | What is running, who is online and how to join |
 | `/start`, `/stop` | Start a saved world, or save and stop. Stopping asks first if people are playing |
 | `/world create`, `/world list` | Create a world in a pop-up, or browse saved ones |
+| `/world import` | Upload a world made in singleplayer |
 | `/password` | Set or clear a world's password in a private pop-up |
 | `/mods set`, `/mods list` | Choose a tModLoader world's mods by Workshop ID or link, or list them |
 | `/backup` | Back up a world |
@@ -59,6 +60,7 @@ The owner is whoever owns the Discord server, unless `DISCORD_OWNER_ID` says oth
 | `guidecody worlds` | Every saved world |
 | `guidecody create "My World" --size medium --difficulty expert` | New vanilla world |
 | `guidecody create "Modded" --type tmodloader` | New tModLoader world |
+| `guidecody import < world.zip` | Add a world made in singleplayer; put a name before `<` to rename it |
 | `guidecody start my-world` | Start a world and stop any other |
 | `guidecody stop` | Save and stop |
 | `guidecody password my-world` | Set or clear the password |
@@ -71,6 +73,11 @@ Starting, stopping and updating refuse to interrupt people who are playing unles
 
 ## Good to know
 
+- **Some mods have world options that a server can't show.** Fargo's Best of Both Worlds, for example, adds them to the
+  singleplayer world creation screen. Create the world in your own game with the same mods, then upload its `.wld` and
+  `.twld` files with `/world import`. They are in `Documents/My Games/Terraria/tModLoader/Worlds` on Windows and
+  `~/.local/share/Terraria/tModLoader/Worlds` on Linux. Put them in a zip if Discord says they are too big. Then set the
+  same mods in Guide Cody before the first start.
 - **Worlds belong to one server type.** tModLoader follows an older Terraria version than vanilla, so friends need the
   matching game to join.
 - **A vanilla server must match the game version.** After a Terraria patch, run `guidecody update vanilla`.

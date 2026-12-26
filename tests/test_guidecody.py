@@ -1,5 +1,7 @@
+import io
 import json
 import struct
+import zipfile
 import zlib
 
 import pytest
@@ -80,6 +82,55 @@ def test_restore_can_be_undone_and_backups_are_capped(cody):
     assert world_text(cody, "home") == after
 
 
+def text(value):
+    data = value.encode()
+    assert len(data) < 128
+    return bytes([len(data)]) + data
+
+
+def make_wld(name="Our World", width=6400, mode=1, version=279):
+    header = text(name) + text("seed") + bytes(48) + struct.pack("<ii", width, mode)
+    start = struct.pack("<i", version) + b"relogic\x02" + bytes(12) + struct.pack("<h", 1)
+    return start + struct.pack("<i", len(start) + 4) + header
+
+
+def make_zip(**files):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in files.items():
+            archive.writestr(f"Worlds/{name.replace('_', '.')}", content)
+    return data.getvalue()
+
+
+TWLD = b"\x1f\x8b modded"
+
+
+def test_imported_world_keeps_its_files_and_is_never_generated_again(cody):
+    world = cody.import_world({"w.zip": make_zip(Our_wld=make_wld(), Our_twld=TWLD, Our_wld_bak=b"old")})
+    assert (world.slug, world.flavour, world.size, world.difficulty) == ("our-world", "tmodloader", "medium", "expert")
+    files = cody.settings.worlds / "our-world" / "Worlds"
+    assert (files / "our-world.wld").read_bytes() == make_wld() and (files / "our-world.twld").read_bytes() == TWLD
+    assert "autocreate" not in server_config(cody.settings, cody.store.get("our-world"), "x")
+    plain = cody.import_world({"a.wld": make_wld(width=8400, mode=2)}, "Plain")
+    assert (plain.slug, plain.flavour, plain.size, plain.difficulty) == ("plain", "vanilla", "large", "master")
+
+
+@pytest.mark.parametrize("uploads, reason", [
+    ({"a.twld": TWLD}, "no .wld"),
+    ({"a.txt": b"x"}, "no .wld"),
+    ({"a.wld": b"nonsense"}, "isn't a Terraria world"),
+    ({"a.wld": make_wld()[:60]}, "damaged"),
+    ({"a.wld": make_wld(version=194)}, "before Terraria 1.4"),
+    ({"a.wld": make_wld(), "a.twld": b"x"}, "damaged"),
+    ({"a.wld": make_wld(), "b.wld": make_wld()}, "more than one"),
+    ({"a.zip": b"x"}, "Couldn't read"),
+])
+def test_bad_imports_are_refused_and_leave_nothing(cody, uploads, reason):
+    with pytest.raises(GuideCodyError, match=reason):
+        cody.import_world(uploads)
+    assert cody.store.all() == []
+
+
 def test_a_second_change_is_refused(cody):
     with cody.lock(), pytest.raises(GuideCodyError, match="busy"):
         cody.create("Late", "vanilla")
@@ -108,12 +159,6 @@ def test_parse_ids():
     for bad in ("calamity", "https://example.com/?id=abc", "12; rm"):
         with pytest.raises(GuideCodyError):
             parse_ids(bad)
-
-
-def text(value):
-    data = value.encode()
-    assert len(data) < 128
-    return bytes([len(data)]) + data
 
 
 def make_tmod(path, name, needs, compress):

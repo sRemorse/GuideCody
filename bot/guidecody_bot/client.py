@@ -180,6 +180,10 @@ def add_commands(tree: Tree) -> None:
     async def world_create(interaction: discord.Interaction):
         await ui.open_new_world(interaction)
 
+    @world_group.command(name="import", description="Upload a world you made in singleplayer")
+    async def world_import(interaction: discord.Interaction):
+        await interaction.response.send_modal(ui.ImportPopup())
+
     @world_group.command(name="list", description="Browse saved worlds")
     async def world_list(interaction: discord.Interaction):
         await ui.pick_world(interaction)

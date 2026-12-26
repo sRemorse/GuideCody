@@ -1,5 +1,6 @@
 """A small JSON service so the bot can use Guide Cody without any access to Docker."""
 
+import base64
 import hmac
 import json
 import os
@@ -13,6 +14,7 @@ from guidecody.core import GuideCody
 from guidecody.runtimes import display_version
 
 PORT = 8080
+MAX_REQUEST = 64 * 1024 * 1024  # A world upload is the only thing near this.
 
 
 class Methods:
@@ -36,6 +38,9 @@ class Methods:
 
     def create(self, name: str, flavour: str, size: str, difficulty: str, seed: str = ""):
         return asdict(self._cody.create(name, flavour, size, difficulty, seed))
+
+    def import_world(self, files: dict[str, str], name: str = ""):
+        return asdict(self._cody.import_world({n: base64.b64decode(data) for n, data in files.items()}, name))
 
     def start(self, name: str, force: bool = False):
         return asdict(self._cody.start(name, force))
@@ -91,7 +96,7 @@ def make_server(cody: GuideCody, token: str, address: tuple[str, int]) -> Thread
             if not hmac.compare_digest(given, f"Bearer {token}".encode()):
                 return self.reply(401, {"error": "Wrong or missing token."})
             try:
-                arguments = json.loads(self.rfile.read(min(int(self.headers["Content-Length"]), 65536)))
+                arguments = json.loads(self.rfile.read(min(int(self.headers["Content-Length"]), MAX_REQUEST)))
                 if not isinstance(arguments, dict):
                     raise TypeError
             except (TypeError, ValueError):

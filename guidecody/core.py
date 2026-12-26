@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 
 from guidecody import GuideCodyError, PlayersOnline
+from guidecody.imports import read_files
 from guidecody.mods import Mods, look_up, parse_ids
 from guidecody.runtimes import Runtimes, display_version, normalise_version
 from guidecody.servers import Server, connect
@@ -83,6 +84,21 @@ class GuideCody:
         with self.lock():
             return self.store.create(*args, **options)
 
+    def import_world(self, uploads: dict[str, bytes], name: str = "") -> World:
+        """Add a world made elsewhere. A .twld file next to the .wld is what marks it as a modded one."""
+        files = read_files(uploads)
+        with self.lock():
+            world = self.store.create(name or files.name, "vanilla" if files.modded is None else "tmodloader",
+                                      files.size, files.difficulty)
+            path = self.store.world_file(world)
+            path.write_bytes(files.world)
+            if files.modded is not None:
+                path.with_suffix(".twld").write_bytes(files.modded)
+            world.generated = True
+            self.store.save(world)
+            give_to_server(self.settings, self.store.folder(world.slug))
+            return world
+
     def set_password(self, name: str, password: str) -> bool:
         """Returns whether the world has to be restarted for this to take effect."""
         with self.lock():
@@ -107,7 +123,8 @@ class GuideCody:
             names |= look_up(removed)
         except GuideCodyError:
             pass  # A mod that has left the Workshop has no name to show.
-        return {"generated": world.generated,
+        # An imported world comes with its mods' content, so its first list isn't a change.
+        return {"played": bool(world.last_played),
                 "added": {mod: names[mod] for mod in new if mod not in world.mods},
                 "removed": {mod: names.get(mod, "") for mod in removed}}
 

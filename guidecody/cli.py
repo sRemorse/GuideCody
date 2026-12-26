@@ -28,6 +28,8 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument("--size", choices=SIZES, default="medium")
     create.add_argument("--difficulty", choices=DIFFICULTIES, default="classic")
     create.add_argument("--seed", default="")
+    imported = add("import", "add a world made in singleplayer: guidecody import < world.zip")
+    imported.add_argument("name", nargs="?", default="", help="its own name if you leave this out")
     add("start", "start a world, stopping any other", world=True, force=True)
     add("stop", "save and stop", force=True)
     add("password", "set or clear a world's password; asks for it", world=True)
@@ -78,6 +80,13 @@ def run(args: argparse.Namespace, cody: GuideCody) -> None:
         case "create":
             w = cody.create(args.world, args.flavour, args.size, args.difficulty, args.seed)
             print(f"Created {w.slug}. Start it with: guidecody start {w.slug}")
+        case "import":
+            if sys.stdin.isatty():
+                raise GuideCodyError("Pass in a zip with the .wld and .twld files: guidecody import < world.zip")
+            w = cody.import_world({"world.zip": sys.stdin.buffer.read()}, args.name)
+            print(f"Imported {w.slug} as a {w.flavour} world.")
+            if w.flavour == "tmodloader":
+                print(f"Set the mods it was made with before starting it: guidecody mods {w.slug} ID ID ...")
         case "start":
             print("Starting. A new or modded world can take several minutes.", flush=True)
             print(f"{cody.start(args.world, args.force).name} is ready to join.")
@@ -88,7 +97,7 @@ def run(args: argparse.Namespace, cody: GuideCody) -> None:
             print("Password saved." + (" It applies after a restart." if restart else ""))
         case "mods":
             if args.ids or args.clear:
-                if cody.store.get(args.world).generated:
+                if cody.store.get(args.world).last_played:
                     print("This world already exists. A removed mod's items and blocks become placeholders until it "
                           "is back, and adding one won't create its ores or structures in land that is already there.")
                 names, restart = cody.set_mods(args.world, "" if args.clear else " ".join(args.ids))

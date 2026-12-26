@@ -1,5 +1,6 @@
 """Replies are embeds with buttons under them. Anything that needs typing opens a pop-up."""
 
+import base64
 import logging
 
 import discord
@@ -12,6 +13,7 @@ from guidecody_bot.manager import ManagerError, PlayersOnline
 log = logging.getLogger(__name__)
 
 TYPES = {"vanilla": "Vanilla", "tmodloader": "tModLoader"}
+MAX_UPLOAD = 40 * 1024 * 1024
 WORKSHOP = "https://steamcommunity.com/sharedfiles/filedetails/?id="
 
 
@@ -275,6 +277,28 @@ class NewWorldPopup(Popup, title="New world"):
         await say(interaction, world_card(world, f"Created {esc(world['name'])}", OK))
 
 
+class ImportPopup(Popup, title="Import a world"):
+    def __init__(self):
+        super().__init__()
+        self.files = ui.FileUpload(min_values=1, max_values=2)
+        self.name = ui.TextInput(required=False, max_length=27)
+        self.add_item(ui.Label(text="World files", component=self.files,
+                               description="A modded world needs its .wld and .twld files. A zip of both works too."))
+        self.add_item(ui.Label(text="Name", component=self.name, description="Leave empty to keep its own name."))
+
+    async def on_submit(self, interaction):
+        await interaction.response.defer(ephemeral=True)
+        if sum(file.size for file in self.files.values) > MAX_UPLOAD:
+            raise ManagerError("Those files are too big. Put them in a zip and try again.")
+        files = {file.filename: base64.b64encode(await file.read()).decode() for file in self.files.values}
+        world = await interaction.client.manager.call("import_world", files=files, name=self.name.value)
+        card = world_card(world, f"Imported {esc(world['name'])}", OK)
+        card.embed.description = ("Set the mods it was made with before you start it."
+                                  if world["flavour"] == "tmodloader" else
+                                  "There was no .twld file, so this is a vanilla world.")
+        await say(interaction, card)
+
+
 class PasswordPopup(Popup, title="World password"):
     def __init__(self, world: dict):
         super().__init__()
@@ -303,7 +327,7 @@ class ModsPopup(Popup, title="Mods"):
         await interaction.response.defer(ephemeral=True)
         slug, ids = self.slug, self.ids.value
         change = await interaction.client.manager.call("compare_mods", name=slug, ids=ids)
-        if not change["generated"] or not (change["added"] or change["removed"]):
+        if not change["played"] or not (change["added"] or change["removed"]):
             return await set_mods(interaction, slug, ids)
         go = Do("Change the mods", lambda i: set_mods(i, slug, ids), discord.ButtonStyle.danger)
         await say(interaction, Card(mod_warning(change), go))
