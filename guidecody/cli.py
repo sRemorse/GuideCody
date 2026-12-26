@@ -36,6 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
     mods = add("mods", "show a world's mods, or replace the list", world=True)
     mods.add_argument("ids", nargs="*", help="Steam Workshop IDs or links")
     mods.add_argument("--clear", action="store_true", help="remove every mod")
+    add("storage-key", "show Magic Storage's admin key, after typing /msreqop in the game")
     add("backup", "back up a world now", world=True)
     add("backups", "list a world's backups", world=True)
     restore = add("restore", "put a backup back, the newest by default", world=True)
@@ -106,6 +107,8 @@ def run(args: argparse.Namespace, cody: GuideCody) -> None:
                 names = dict.fromkeys(cody.store.get(args.world).mods, "")
             for mod_id, name in names.items():
                 print(f"{name or 'Mod'}: https://steamcommunity.com/sharedfiles/filedetails/?id={mod_id}")
+        case "storage-key":
+            print(cody.storage_key())
         case "backup":
             print(f"Saved {cody.backup(args.world)}")
         case "backups":

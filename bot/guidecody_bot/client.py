@@ -214,5 +214,13 @@ def add_commands(tree: Tree) -> None:
     async def mods_list(interaction: discord.Interaction, world: str):
         await ui.list_mods(interaction, world)
 
+    @mods_group.command(name="storage-key", description="Get Magic Storage's admin key (owner only)")
+    @owner_only
+    async def mods_storage_key(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        key = await interaction.client.manager.call("storage_key")
+        text = f"`{key}`\nType /msreqop in the game's chat, then enter this. It changes when the server restarts."
+        await ui.say(interaction, ui.Card(GuideEmbed("Magic Storage admin key", text)))
+
     tree.add_command(world_group)
     tree.add_command(mods_group)

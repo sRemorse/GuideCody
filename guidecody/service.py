@@ -26,6 +26,9 @@ class Methods:
     def status(self):
         return self._cody.status()
 
+    def storage_key(self):
+        return self._cody.storage_key()
+
     def worlds(self):
         return [asdict(world) for world in self._cody.store.all()]
 

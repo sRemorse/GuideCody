@@ -43,6 +43,10 @@ class Server:
             lines.append(re.sub(r"^(: )+", "", text.rstrip()))
         return lines
 
+    def log_of_this_run(self) -> list[str]:
+        self.container.reload()
+        return self.log(datetime.fromisoformat(self.container.attrs["State"]["StartedAt"]))
+
     def type(self, command: str) -> None:
         # The command is an argument, never part of the script, so it can't run anything.
         code, output = self.container.exec_run(

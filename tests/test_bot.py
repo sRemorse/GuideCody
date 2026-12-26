@@ -223,6 +223,16 @@ async def test_updates_and_restores_are_owner_only(bot):
     assert "next start" in who.text
 
 
+async def test_storage_key_is_private_and_owner_only(bot, cody):
+    await new_world(bot, "Home")
+    await run(bot, "start", world="home")
+    assert "Only the server's owner" in (await run(bot, "mods storage-key")).text
+    assert "no key yet" in (await run(bot, "mods storage-key", Recorder(bot, user_id=OWNER))).text
+    cody.server("vanilla").lines = ["=====", "Server Operator/Administrator Key: aB3dE5fG7hI9", "====="]
+    who = await run(bot, "mods storage-key", Recorder(bot, user_id=OWNER))
+    assert "aB3dE5fG7hI9" in who.text and who.seen[-1][1]
+
+
 async def test_password_never_appears_in_a_message(bot, cody):
     await new_world(bot, "Home")
     popup = (await run(bot, "password", world="home")).seen[0][2]

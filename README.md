@@ -48,6 +48,7 @@ commands do the same things:
 | `/world import` | Upload a world made in singleplayer |
 | `/password` | Set or clear a world's password in a private pop-up |
 | `/mods set`, `/mods list` | Choose a tModLoader world's mods by Workshop ID or link, or list them |
+| `/mods storage-key` | Magic Storage's admin key, after typing `/msreqop` in the game. Owner only |
 | `/backup` | Back up a world |
 | `/restore`, `/update` | Put a backup back, or update one server type. Owner only |
 
@@ -66,6 +67,7 @@ The owner is whoever owns the Discord server, unless `DISCORD_OWNER_ID` says oth
 | `guidecody stop` | Save and stop |
 | `guidecody password my-world` | Set or clear the password |
 | `guidecody mods modded 2824688072 2824688266` | Replace a world's mods, by Workshop ID or link |
+| `guidecody storage-key` | Magic Storage's admin key, after typing `/msreqop` in the game |
 | `guidecody backup my-world` / `backups` / `restore` | Back up, list backups, put one back |
 | `guidecody update vanilla` / `update tmodloader` | Update one server type; add a version to choose it |
 | `guidecody upgrade` | Update Guide Cody itself from GitHub |

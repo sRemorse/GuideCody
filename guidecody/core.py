@@ -78,6 +78,16 @@ class GuideCody:
                 "max_players": world.max_players, "address": self.settings.address,
                 "port": self.settings.port, "password": bool(world.password)}
 
+    def storage_key(self) -> str:
+        """Magic Storage prints this once per server run, when someone first types /msreqop in the game."""
+        active = self.active()
+        if not active:
+            raise GuideCodyError("Nothing is running.")
+        for line in active[0].log_of_this_run():
+            if found := re.search(r"Server Operator/Administrator Key: (\w+)", line):
+                return found[1]
+        raise GuideCodyError("There is no key yet. Join the world, type /msreqop in the game's chat, then try again.")
+
     # Changing
 
     def create(self, *args, **options) -> World:

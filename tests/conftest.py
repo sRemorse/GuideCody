@@ -11,7 +11,7 @@ class FakeServer:
 
     def __init__(self, cody, flavour, broken):
         self.cody, self.flavour, self.broken = cody, flavour, broken
-        self.up, self.online = False, []
+        self.up, self.online, self.lines = False, [], []
 
     def running(self):
         return self.up
@@ -24,6 +24,9 @@ class FakeServer:
 
     def players(self):
         return self.online
+
+    def log_of_this_run(self):
+        return self.lines
 
     def wait_until_ready(self, since, timeout):
         run = self.cody.settings.run / self.flavour
