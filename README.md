@@ -77,7 +77,7 @@ Starting, stopping and updating refuse to interrupt people who are playing unles
 - **Failed updates undo themselves.** If a new version can't start a world, the last working version and the world's
   backup both come back.
 - **Mods that don't load stop the start.** tModLoader would otherwise carry on without them.
-- **Mods can change later, with care.** Removing a mod takes its items and blocks out of a world, and a newly added one
+- **Mods can change later, with care.** A removed mod's items and blocks turn into placeholders, and a newly added mod
   usually won't put its ores or structures into land that already exists. The bot warns before changing an existing world.
 - **Everything comes back after a reboot.** That includes the bot and whichever world was running.
 - **Backups happen at every start.** The newest five per world are kept in `DATA_DIR/backups`.

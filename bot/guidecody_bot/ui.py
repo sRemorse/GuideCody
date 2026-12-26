@@ -317,7 +317,7 @@ def mod_warning(change: dict) -> GuideEmbed:
     parts = []
     if change["removed"]:
         parts += ["**Removing**", *mod_lines(change["removed"]),
-                  "Their items, blocks and bosses disappear from the world. This can break builds and progress.", ""]
+                  "Their items and blocks become placeholders until the mod is back. This can break builds.", ""]
     if change["added"]:
         parts += ["**Adding**", *mod_lines(change["added"]),
                   "Their ores, structures and biomes usually won't appear in land that already exists.", ""]

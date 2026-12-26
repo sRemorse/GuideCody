@@ -89,8 +89,8 @@ def run(args: argparse.Namespace, cody: GuideCody) -> None:
         case "mods":
             if args.ids or args.clear:
                 if cody.store.get(args.world).generated:
-                    print("This world already exists. Removing a mod takes its items and blocks out of the world, and "
-                          "adding one won't create its ores or structures in land that is already there.")
+                    print("This world already exists. A removed mod's items and blocks become placeholders until it "
+                          "is back, and adding one won't create its ores or structures in land that is already there.")
                 names, restart = cody.set_mods(args.world, "" if args.clear else " ".join(args.ids))
                 print(f"{len(names)} mods set." + (" They apply after a restart." if restart else ""))
             else:
