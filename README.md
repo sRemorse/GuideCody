@@ -37,8 +37,8 @@ The bot serves one Discord server, and only people with one role in it. To use i
 4. Put the token and both IDs in `.env` as `DISCORD_TOKEN`, `DISCORD_GUILD_ID` and `DISCORD_ROLE_ID`, and run
    `sudo ./setup.sh`.
 
-The bot's activity shows the running world and how many are playing. Type `/panel` in a channel to post the control panel. These
-commands do the same things:
+The bot's activity shows the running world and how many people are playing. Type `/panel` in a channel to post the control
+panel. These commands do the same things:
 
 | Command | What it does |
 | --- | --- |
@@ -90,7 +90,8 @@ Starting, stopping and updating refuse to interrupt people who are playing unles
 - **Mods can change later, with care.** A removed mod's items and blocks turn into placeholders, and a newly added mod
   usually won't put its ores or structures into land that already exists. The bot warns before changing an existing world.
 - **Everything comes back after a reboot.** That includes the bot and whichever world was running.
-- **Backups happen at every start.** The newest five per world are kept in `DATA_DIR/backups`.
+- **Backups happen at every start, and every two hours while people are online.** The newest five of each kind are kept
+  per world in `DATA_DIR/backups`. `BACKUP_HOURS` and `BACKUPS_KEPT` in `.env` change that.
 - **Deleting a world is manual.** Stop it, then remove its folder from `DATA_DIR/worlds`.
 
 ## Security

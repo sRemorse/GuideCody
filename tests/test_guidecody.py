@@ -131,6 +131,34 @@ def test_bad_imports_are_refused_and_leave_nothing(cody, uploads, reason):
     assert cody.store.all() == []
 
 
+def test_automatic_backups_need_players_and_time_and_keep_their_own_count(cody, monkeypatch):
+    world = cody.create("Home", "vanilla")
+    cody.start("home")
+    server = cody.server("vanilla")
+    monkeypatch.setattr(cody, "_save_now", lambda server: None)
+    server.online = ["Bea"]
+    assert "auto" in cody.backup_if_due()  # The first start has nothing to back up, so there is none yet.
+    assert cody.backup_if_due() == ""
+
+    def pass_time():
+        for path in cody.store.backups(world):
+            day, rest = path.name.split("-", 1)
+            path.rename(path.with_name(f"{int(day) - 10000}-{rest}"))
+    pass_time()
+    server.online = []
+    assert cody.backup_if_due() == ""
+    server.online = ["Bea"]
+    cody.backup("home")
+    for _ in range(5):
+        pass_time()
+        assert cody.backup_if_due()
+    names = [path.name for path in cody.store.backups(world)]
+    assert sum("auto" in name for name in names) == 3 and len(names) == 4
+    pass_time()
+    cody.stop(force=True)
+    assert cody.backup_if_due() == ""
+
+
 def test_a_second_change_is_refused(cody):
     with cody.lock(), pytest.raises(GuideCodyError, match="busy"):
         cody.create("Late", "vanilla")

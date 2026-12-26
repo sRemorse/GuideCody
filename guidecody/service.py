@@ -5,6 +5,8 @@ import hmac
 import json
 import os
 import sys
+import threading
+import time
 import traceback
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,6 +16,7 @@ from guidecody.core import GuideCody
 from guidecody.runtimes import display_version
 
 PORT = 8080
+BACKUP_CHECK = 300  # Seconds between looks at whether a backup is due.
 MAX_REQUEST = 64 * 1024 * 1024  # A world upload is the only thing near this.
 
 
@@ -122,9 +125,22 @@ def make_server(cody: GuideCody, token: str, address: tuple[str, int]) -> Thread
     return server
 
 
+def keep_backed_up(cody: GuideCody) -> None:
+    while True:
+        time.sleep(BACKUP_CHECK)
+        try:
+            if made := cody.backup_if_due():
+                print(f"Automatic backup: {made}", flush=True)
+        except GuideCodyError as error:  # Busy or still starting. The next check tries again.
+            print(f"No automatic backup this time: {error}", flush=True)
+        except Exception:
+            traceback.print_exc()
+
+
 def serve(cody: GuideCody) -> None:
     token = os.environ.get("MANAGER_TOKEN", "")
     if len(token) < 32:
         raise GuideCodyError("MANAGER_TOKEN is missing or too short. Run setup.sh to create one.")
+    threading.Thread(target=keep_backed_up, args=(cody,), daemon=True).start()
     print(f"Listening on {PORT}")
     make_server(cody, token, ("", PORT)).serve_forever()

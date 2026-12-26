@@ -6,7 +6,7 @@ import re
 import shutil
 import time
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from guidecody import GuideCodyError, PlayersOnline
 from guidecody.imports import read_files
@@ -165,13 +165,23 @@ class GuideCody:
             server.stop()
             return world
 
-    def backup(self, name: str) -> str:
+    def backup(self, name: str, automatic: bool = False) -> str:
         with self.lock():
             world = self.store.get(name)
             active = self.active()
             if active and active[1].slug == world.slug:
                 self._save_now(active[0])
-            return self.store.backup(world).name
+            return self.store.backup(world, automatic=automatic).name
+
+    def backup_if_due(self) -> str:
+        """Back up the running world if people are online and its last backup is old enough."""
+        active = self.active()
+        if not self.settings.backup_hours or not active:
+            return ""
+        server, world = active
+        if self.store.last_backup_age(world) < timedelta(hours=self.settings.backup_hours) or not server.players():
+            return ""
+        return self.backup(world.slug, automatic=True)
 
     def restore(self, name: str, backup_name: str = "") -> str:
         with self.lock():

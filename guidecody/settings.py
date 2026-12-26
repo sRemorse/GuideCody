@@ -12,6 +12,7 @@ class Settings:
     port: int = field(default_factory=lambda: int(os.environ.get("GAME_PORT", "7777")))
     max_players: int = field(default_factory=lambda: int(os.environ.get("MAX_PLAYERS", "8")))
     backups_kept: int = field(default_factory=lambda: int(os.environ.get("BACKUPS_KEPT", "5")))
+    backup_hours: float = field(default_factory=lambda: float(os.environ.get("BACKUP_HOURS", "2")))
     start_timeout: int = field(default_factory=lambda: int(os.environ.get("START_TIMEOUT", "900")))
 
     @property

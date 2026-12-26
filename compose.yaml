@@ -42,6 +42,7 @@ services:
       PUBLIC_ADDRESS: "${PUBLIC_ADDRESS:-}"
       MAX_PLAYERS: "${MAX_PLAYERS:-8}"
       BACKUPS_KEPT: "${BACKUPS_KEPT:-5}"
+      BACKUP_HOURS: "${BACKUP_HOURS:-2}"
       START_TIMEOUT: "${START_TIMEOUT:-900}"
     volumes:
       - "${DATA_DIR:-./data}:/data"

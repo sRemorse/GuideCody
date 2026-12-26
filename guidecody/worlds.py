@@ -6,12 +6,14 @@ import re
 import tarfile
 import tempfile
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from guidecody import GuideCodyError
 from guidecody.settings import Settings, give_to_server
 
+STAMP = "%Y%m%d-%H%M%S-%f"
+AUTOMATIC = "-auto.tar.gz"
 FLAVOURS = ("vanilla", "tmodloader")
 SIZES = {"small": 1, "medium": 2, "large": 3}
 DIFFICULTIES = {"classic": 0, "expert": 1, "master": 2, "journey": 3}
@@ -109,16 +111,25 @@ class WorldStore:
         """Newest first."""
         return sorted((self.settings.backups / world.slug).glob("*.tar.gz"), reverse=True)
 
-    def backup(self, world: World, keep: Path | None = None) -> Path:
+    def last_backup_age(self, world: World) -> timedelta:
+        newest = next(iter(self.backups(world)), None)
+        if newest is None:
+            return timedelta.max
+        stamp = newest.name.removesuffix(".tar.gz").removesuffix("-auto")
+        return datetime.now(UTC) - datetime.strptime(stamp, STAMP).replace(tzinfo=UTC)
+
+    def backup(self, world: World, keep: Path | None = None, automatic: bool = False) -> Path:
         folder = self.settings.backups / world.slug
         folder.mkdir(parents=True, exist_ok=True)
         os.chmod(folder, 0o700)
-        target = folder / f"{datetime.now(UTC):%Y%m%d-%H%M%S-%f}.tar.gz"
+        target = folder / f"{datetime.now(UTC):{STAMP}}{AUTOMATIC if automatic else '.tar.gz'}"
         partial = target.with_suffix(".partial")
         with tarfile.open(partial, "w:gz") as tar:
             tar.add(self.folder(world.slug), arcname=world.slug)
         partial.replace(target)
-        for old in self.backups(world)[self.settings.backups_kept:]:
+        # Counted by kind, so a long day of automatic backups never pushes out the ones from each start.
+        same_kind = [path for path in self.backups(world) if path.name.endswith(AUTOMATIC) == automatic]
+        for old in same_kind[self.settings.backups_kept:]:
             if old != keep:
                 old.unlink()
         return target
