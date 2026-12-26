@@ -50,6 +50,9 @@ class Methods:
         names, restart = self._cody.set_mods(name, ids)
         return {"mods": names, "restart_needed": restart}
 
+    def compare_mods(self, name: str, ids: str):
+        return self._cody.compare_mods(name, ids)
+
     def backup(self, name: str):
         return self._cody.backup(name).removesuffix(".tar.gz")
 

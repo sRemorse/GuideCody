@@ -21,6 +21,8 @@ def test_world_is_only_autocreated_once(cody):
     world = cody.start("my world")
     config = server_config(cody.settings, world, "x")
     assert "autocreate=" not in config and "seed=" not in config
+    # A reboot relaunches from the file on disk, so that has to be the same.
+    assert (cody.settings.run / "vanilla/serverconfig.txt").read_text().count("autocreate=") == 0
 
 
 def test_missing_world_file_is_an_error_not_a_new_world(cody):

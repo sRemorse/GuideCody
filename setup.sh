@@ -25,6 +25,8 @@ if ! docker compose version >/dev/null 2>&1 || ! docker buildx version >/dev/nul
   apt-get install -yq docker-compose-plugin docker-buildx-plugin \
     || apt-get install -yq docker-compose-v2 docker-buildx
 fi
+# Containers come back after a reboot only if Docker does.
+if command -v systemctl >/dev/null; then systemctl enable --quiet docker || true; fi
 docker info >/dev/null 2>&1 || fail "Docker isn't running"
 
 if [[ ! -f .env ]]; then
@@ -53,8 +55,7 @@ if [[ -z "$(setting MANAGER_TOKEN)" ]]; then
   sed -i "s/^MANAGER_TOKEN=.*/MANAGER_TOKEN=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')/" .env
 fi
 
-profiles=(--profile servers --profile manager)
-[[ -z "$(setting DISCORD_TOKEN)" ]] || profiles+=(--profile bot)
+profiles=(--profile servers --profile manager --profile bot)
 
 say "Building"
 docker compose "${profiles[@]}" build
@@ -72,9 +73,16 @@ cat > /usr/local/bin/guidecody <<WRAPPER
 cd "$PWD" || exit 1
 [[ "\${1:-}" != upgrade ]] || exec ./upgrade.sh
 tty=(-T); [[ -t 0 && -t 1 ]] && tty=()
+# The running service answers much faster than a new container does.
+if [[ -n "\$(docker ps -q --filter name='^guide-cody-service\$')" ]]; then
+  exec docker compose exec "\${tty[@]}" service python3 -m guidecody "\$@"
+fi
 exec docker compose --progress quiet run --rm "\${tty[@]}" manager "\$@"
 WRAPPER
 chmod 755 /usr/local/bin/guidecody
+
+say "Starting the manager"
+docker compose --profile bot up -d service
 
 say "Installing the game servers"
 for flavour in vanilla tmodloader; do
@@ -83,7 +91,7 @@ done
 
 if [[ -n "$(setting DISCORD_TOKEN)" ]]; then
   say "Starting the Discord bot"
-  docker compose --profile bot up -d
+  docker compose --profile bot up -d bot
 else
   say "The Discord bot is off"
   echo "Fill in the DISCORD_ settings in .env and run setup.sh again to turn it on."

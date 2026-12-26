@@ -11,6 +11,7 @@ from guidecody_bot.embeds import GuideEmbed, clip
 from guidecody_bot.manager import Manager, ManagerError
 
 from guidecody.service import make_server
+from tests.test_guidecody import install_mod
 
 TOKEN = "t" * 32
 GUILD, ROLE, OWNER = 10, 20, 30
@@ -19,9 +20,10 @@ GUILD, ROLE, OWNER = 10, 20, 30
 class Recorder:
     """Records what a person would see. `seen` holds (kind, private, view or pop-up), `embeds` the embeds."""
 
-    def __init__(self, bot, user_id=1, roles=(ROLE,), guild_id=GUILD, expired=False):
+    def __init__(self, bot, user_id=1, roles=(ROLE,), guild_id=GUILD, expired=False, pressed=False):
         self.client, self.guild_id, self.seen, self.embeds, self._done = bot, guild_id, [], [], False
-        self.type = discord.InteractionType.application_command
+        self.type = discord.InteractionType.component if pressed else discord.InteractionType.application_command
+        self.inherited = None
         self.guild = SimpleNamespace(owner_id=OWNER)
         self.namespace = SimpleNamespace(world="")
         self.user = object.__new__(discord.Member)
@@ -36,11 +38,16 @@ class Recorder:
         self.followup = SimpleNamespace(send=self._followup)
         self.channel = SimpleNamespace(send=self._channel)
 
-    async def _defer(self, **_):
+    async def _defer(self, ephemeral=False):
         self._done = True
+        # Discord makes the first reply after a command's defer as private as the defer was.
+        if self.type is discord.InteractionType.application_command:
+            self.inherited = ephemeral
 
     async def _send(self, embed, view=None, ephemeral=False, **_):
         self._done = True
+        if self.inherited is not None:
+            ephemeral, self.inherited = self.inherited, None
         embed.to_dict()
         assert len(embed) <= 6000 and len(embed.title) <= 256
         assert all(f.value and len(f.value) <= 1024 for f in embed.fields)
@@ -111,7 +118,7 @@ async def new_world(bot, name, flavour="vanilla"):
     who = await run(bot, "world create")
     popup = who.seen[0][2]
     fill(popup, name=name, flavour=flavour, size="small", difficulty="expert", seed="")
-    submit = Recorder(bot)
+    submit = Recorder(bot, pressed=True)
     await popup.on_submit(submit)
     return submit
 
@@ -130,11 +137,12 @@ async def test_everything_is_refused_without_the_role_in_the_right_server(bot, o
 async def test_create_start_and_stop_through_the_ui(bot, cody):
     created = await new_world(bot, "My *World*")
     assert "Created My \\*World\\*" in created.text and created.seen[-1][1]
-    who = Recorder(bot)
+    who = Recorder(bot, pressed=True)
     await created.button("Start").callback(who)
     assert "is running" in who.text and who.seen[-1][1] is False
     assert cody.server("vanilla").up
-    assert "Stopped My" in (await run(bot, "stop")).text
+    who = await run(bot, "stop")
+    assert "Stopped My" in who.text and who.seen[-1][1] is False
     assert not cody.server("vanilla").up
 
 
@@ -158,6 +166,37 @@ async def test_only_the_owner_can_switch_away_from_players(bot, cody):
     owner = await run(bot, "start", Recorder(bot, user_id=OWNER), world="two")
     await owner.button("Switch anyway").callback(Recorder(bot, user_id=OWNER))
     assert cody.server("tmodloader").up
+
+
+async def test_starting_by_command_is_public(bot):
+    await new_world(bot, "Home")
+    assert [private for _, private, _ in (await run(bot, "start", world="home")).seen] == [False, False]
+
+
+async def test_changing_mods_of_an_existing_world_warns_first(bot, cody, monkeypatch):
+    for place in ("mods", "core"):
+        monkeypatch.setattr(f"guidecody.{place}.look_up", lambda ids: {i: f"Mod {i}" for i in ids})
+    monkeypatch.setattr(cody.mods, "download", lambda ids: None)
+    monkeypatch.setattr(cody, "_check_mods_loaded", lambda world: None)
+    install_mod(cody, "1000001", "One", [])
+    install_mod(cody, "1000002", "Two", [])
+    await new_world(bot, "Modded", "tmodloader")
+
+    async def submit(ids):
+        popup = (await run(bot, "mods set", world="modded")).seen[0][2]
+        fill(popup, ids=ids)
+        who = Recorder(bot, pressed=True)
+        await popup.on_submit(who)
+        return who
+
+    assert "1 mods set" in (await submit("1000001")).text  # Not generated yet, so nothing to warn about.
+    await run(bot, "start", world="modded")
+    who = await submit("1000002")
+    assert "already exists" in who.text and "Mod 1000001" in who.text and "Mod 1000002" in who.text
+    assert cody.store.get("modded").mods == ["1000001"]
+    done = Recorder(bot, pressed=True)
+    await who.button("Change the mods").callback(done)
+    assert cody.store.get("modded").mods == ["1000002"] and "next time the world starts" in done.text
 
 
 async def test_updates_and_restores_are_owner_only(bot):
@@ -188,8 +227,11 @@ async def test_mod_errors_reach_the_person(bot):
     await new_world(bot, "Modded", "tmodloader")
     popup = (await run(bot, "mods set", world="modded")).seen[0][2]
     fill(popup, ids="calamity")
-    who = Recorder(bot)
-    await popup.on_submit(who)
+    who = Recorder(bot, pressed=True)
+    try:
+        await popup.on_submit(who)
+    except ManagerError as error:
+        await popup.on_error(who, error)
     assert "isn't a Workshop ID" in who.text
     await new_world(bot, "Plain")
     assert "vanilla world" in (await run(bot, "mods set", world="plain")).text

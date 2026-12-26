@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 
 from guidecody import GuideCodyError, PlayersOnline
-from guidecody.mods import Mods
+from guidecody.mods import Mods, look_up, parse_ids
 from guidecody.runtimes import Runtimes, display_version, normalise_version
 from guidecody.servers import Server, connect
 from guidecody.settings import Settings, give_to_server
@@ -96,6 +96,20 @@ class GuideCody:
             world = self.store.get(name)
             names = self.mods.set(world, text)
             return names, self.is_active(world)
+
+    def compare_mods(self, name: str, text: str) -> dict:
+        """What a new list would change, with names, without changing anything."""
+        world = self.store.get(name)
+        new = parse_ids(text)
+        names = look_up(new)
+        removed = [mod for mod in world.mods if mod not in names]
+        try:
+            names |= look_up(removed)
+        except GuideCodyError:
+            pass  # A mod that has left the Workshop has no name to show.
+        return {"generated": world.generated,
+                "added": {mod: names[mod] for mod in new if mod not in world.mods},
+                "removed": {mod: names.get(mod, "") for mod in removed}}
 
     def is_active(self, world: World) -> bool:
         active = self.active()
@@ -206,7 +220,14 @@ class GuideCody:
         world.generated = True
         world.last_played = now()
         self.store.save(world)
+        # Docker relaunches from this file after a reboot, which must never generate a new world.
+        self._write_config(world)
         return world
+
+    def _write_config(self, world: World) -> None:
+        config = self.settings.run / world.flavour / "serverconfig.txt"
+        config.touch(mode=0o600)
+        config.write_text(server_config(self.settings, world, str(self.store.world_file(world))))
 
     def _check_mods_loaded(self, world: World) -> None:
         """tModLoader carries on without mods it can't load, which would strip a world of their items."""
@@ -230,9 +251,7 @@ class GuideCody:
             give_to_server(self.settings, world_file.parent)
         run = self.settings.run / world.flavour
         run.mkdir(parents=True, exist_ok=True)
-        config = run / "serverconfig.txt"
-        config.touch(mode=0o600)
-        config.write_text(server_config(self.settings, world, str(world_file)))
+        self._write_config(world)
         (run / "banlist.txt").touch()
         (run / "version").write_text(self.runtimes.state(world.flavour).current)
         (run / "savedir").write_text(str(self.store.folder(world.slug)))

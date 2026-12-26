@@ -131,11 +131,16 @@ async def show_status(interaction) -> None:
     await say(interaction, Card(status_embed(await interaction.client.manager.call("status"))))
 
 
+# The first reply after a command's defer is as private as the defer was, whatever it asks for itself.
+# Starting and stopping concern everyone, so those defer publicly.
+
 async def start_world(interaction, name: str, force: bool = False) -> None:
     manager = interaction.client.manager
     if not interaction.response.is_done():
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
     world = await manager.call("world", name=name)
+    if force and not is_owner(interaction):
+        raise ManagerError("Only the owner can switch while people are playing.")
     if not force:
         status = await manager.call("status")
         if status["running"] and status["players"] and status["world"] != world["name"]:
@@ -152,7 +157,7 @@ async def start_world(interaction, name: str, force: bool = False) -> None:
 
 async def stop_world(interaction, force: bool = False) -> None:
     if not interaction.response.is_done():
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
     try:
         world = await interaction.client.manager.call("stop", force=force)
     except PlayersOnline as error:
@@ -295,12 +300,39 @@ class ModsPopup(Popup, title="Mods"):
                                description="One per line. This replaces the whole list."))
 
     async def on_submit(self, interaction):
-        result = await work(interaction, "Checking and downloading mods", "", "mods",
-                            name=self.slug, ids=self.ids.value)
-        if result is not None:
-            lines = [f"- [{esc(name) or mod}](<{WORKSHOP}{mod}>)" for mod, name in result["mods"].items()]
-            text = "\n".join([restart_note(result), *lines]).strip()
-            await announce(interaction, GuideEmbed(f"{len(lines)} mods set", text, OK))
+        await interaction.response.defer(ephemeral=True)
+        slug, ids = self.slug, self.ids.value
+        change = await interaction.client.manager.call("compare_mods", name=slug, ids=ids)
+        if not change["generated"] or not (change["added"] or change["removed"]):
+            return await set_mods(interaction, slug, ids)
+        go = Do("Change the mods", lambda i: set_mods(i, slug, ids), discord.ButtonStyle.danger)
+        await say(interaction, Card(mod_warning(change), go))
+
+
+def mod_lines(mods: dict[str, str]) -> list[str]:
+    return [f"- [{esc(name) or mod}](<{WORKSHOP}{mod}>)" for mod, name in mods.items()]
+
+
+def mod_warning(change: dict) -> GuideEmbed:
+    parts = []
+    if change["removed"]:
+        parts += ["**Removing**", *mod_lines(change["removed"]),
+                  "Their items, blocks and bosses disappear from the world. This can break builds and progress.", ""]
+    if change["added"]:
+        parts += ["**Adding**", *mod_lines(change["added"]),
+                  "Their ores, structures and biomes usually won't appear in land that already exists.", ""]
+    parts.append("The world is backed up the next time it starts, before the change applies.")
+    return GuideEmbed("This world already exists", "\n".join(parts), ASK)
+
+
+async def set_mods(interaction, name: str, ids: str) -> None:
+    if not interaction.response.is_done():
+        await interaction.response.defer()
+    result = await work(interaction, "Checking and downloading mods", "", "mods", name=name, ids=ids)
+    if result is not None:
+        lines = mod_lines(result["mods"])
+        text = "\n".join([restart_note(result), *lines]).strip()
+        await announce(interaction, GuideEmbed(f"{len(lines)} mods set", text, OK))
 
 
 def restart_note(result: dict) -> str:
