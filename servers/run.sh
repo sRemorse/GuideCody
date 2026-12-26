@@ -38,7 +38,7 @@ mkfifo -m 600 "$console"
 exec 3<>"$console"
 
 stopping=0
-# shellcheck disable=SC2329  # called by the trap below
+# shellcheck disable=SC2317,SC2329  # called by the trap below
 stop() {
   stopping=1
   echo exit >&3
