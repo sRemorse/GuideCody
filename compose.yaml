@@ -1,0 +1,45 @@
+name: guide-cody
+
+x-server: &server
+  profiles: [servers]
+  user: "${PUID:-1000}:${PGID:-1000}"
+  restart: unless-stopped
+  # The entrypoint turns SIGTERM into the server's own "exit", which saves first.
+  stop_grace_period: 3m
+  ports:
+    - "${GAME_PORT:-7777}:7777"
+  volumes:
+    - "${DATA_DIR:-./data}:/data"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  # Both servers publish the same port, so Docker itself refuses to run them together.
+  vanilla:
+    <<: *server
+    container_name: guide-cody-vanilla
+    build: { context: ., dockerfile: servers/vanilla/Dockerfile }
+
+  tmodloader:
+    <<: *server
+    container_name: guide-cody-tmodloader
+    build: { context: ., dockerfile: servers/tmodloader/Dockerfile }
+
+  # Run on demand by the guidecody command. The only container that can reach Docker.
+  manager:
+    profiles: [manager]
+    build: { context: ., dockerfile: manager/Dockerfile }
+    environment:
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      GAME_PORT: "${GAME_PORT:-7777}"
+      PUBLIC_ADDRESS: "${PUBLIC_ADDRESS:-}"
+      MAX_PLAYERS: "${MAX_PLAYERS:-8}"
+      BACKUPS_KEPT: "${BACKUPS_KEPT:-5}"
+      START_TIMEOUT: "${START_TIMEOUT:-900}"
+    volumes:
+      - "${DATA_DIR:-./data}:/data"
+      - /var/run/docker.sock:/var/run/docker.sock

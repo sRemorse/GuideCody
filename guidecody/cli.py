@@ -1,0 +1,115 @@
+import argparse
+import getpass
+import sys
+
+from guidecody import GuideCodyError
+from guidecody.core import GuideCody
+from guidecody.worlds import DIFFICULTIES, FLAVOURS, SIZES
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="guidecody", description="Run one Terraria server at a time.")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def add(name, text, world=False, force=False):
+        command = commands.add_parser(name, help=text)
+        if world:
+            command.add_argument("world")
+        if force:
+            command.add_argument("--force", action="store_true", help="go ahead even if people are playing")
+        return command
+
+    add("status", "show what is running")
+    add("worlds", "list saved worlds")
+    create = add("create", "create a world; it is generated at its first start", world=True)
+    create.add_argument("--type", choices=FLAVOURS, default="vanilla", dest="flavour")
+    create.add_argument("--size", choices=SIZES, default="medium")
+    create.add_argument("--difficulty", choices=DIFFICULTIES, default="classic")
+    create.add_argument("--seed", default="")
+    add("start", "start a world, stopping any other", world=True, force=True)
+    add("stop", "save and stop", force=True)
+    add("password", "set or clear a world's password; asks for it", world=True)
+    mods = add("mods", "show a world's mods, or replace the list", world=True)
+    mods.add_argument("ids", nargs="*", help="Steam Workshop IDs or links")
+    mods.add_argument("--clear", action="store_true", help="remove every mod")
+    add("backup", "back up a world now", world=True)
+    add("backups", "list a world's backups", world=True)
+    restore = add("restore", "put a backup back, the newest by default", world=True)
+    restore.add_argument("backup", nargs="?", default="")
+    update = add("update", "update one server type, to the latest by default", force=True)
+    update.add_argument("flavour", choices=FLAVOURS)
+    update.add_argument("version", nargs="?", default="")
+    update.add_argument("--if-missing", action="store_true", help="do nothing if one is installed")
+    return parser
+
+
+def read_password() -> str:
+    if not sys.stdin.isatty():
+        return sys.stdin.readline().rstrip("\n")
+    first = getpass.getpass("New password (leave empty for none): ")
+    if getpass.getpass("Again: ") != first:
+        raise GuideCodyError("Those didn't match, so nothing changed.")
+    return first
+
+
+def run(args: argparse.Namespace, cody: GuideCody) -> None:
+    match args.command:
+        case "status":
+            s = cody.status()
+            if not s["running"]:
+                print("Nothing is running.")
+                return
+            print(f"{s['world']} is running on {s['flavour']} {s['version']}.")
+            if s["players"] is None:
+                print("The server isn't answering yet.")
+            else:
+                who = f": {', '.join(s['players'])}" if s["players"] else ""
+                print(f"{len(s['players'])}/{s['max_players']} players online{who}")
+            print(f"Join: {s['address'] or 'this machine'} port {s['port']}"
+                  + (", password needed" if s["password"] else ", no password"))
+        case "worlds":
+            for w in cody.store.all():
+                print(f"{w.slug:28} {w.flavour:11} {w.size:7} {w.difficulty:8} last played {w.last_played or 'never'}")
+        case "create":
+            w = cody.create(args.world, args.flavour, args.size, args.difficulty, args.seed)
+            print(f"Created {w.slug}. Start it with: guidecody start {w.slug}")
+        case "start":
+            print("Starting. A new or modded world can take several minutes.", flush=True)
+            print(f"{cody.start(args.world, args.force).name} is ready to join.")
+        case "stop":
+            print(f"Saved and stopped {cody.stop(args.force).name}.")
+        case "password":
+            restart = cody.set_password(args.world, read_password())
+            print("Password saved." + (" It applies after a restart." if restart else ""))
+        case "mods":
+            if args.ids or args.clear:
+                names, restart = cody.set_mods(args.world, "" if args.clear else " ".join(args.ids))
+                print(f"{len(names)} mods set." + (" They apply after a restart." if restart else ""))
+            else:
+                names = dict.fromkeys(cody.store.get(args.world).mods, "")
+            for mod_id, name in names.items():
+                print(f"{name or 'Mod'}: https://steamcommunity.com/sharedfiles/filedetails/?id={mod_id}")
+        case "backup":
+            print(f"Saved {cody.backup(args.world)}")
+        case "backups":
+            for path in cody.store.backups(cody.store.get(args.world)):
+                print(path.name.removesuffix(".tar.gz"))
+        case "restore":
+            print(f"Restored {cody.restore(args.world, args.backup)}")
+        case "update":
+            if args.if_missing and cody.runtimes.state(args.flavour).current:
+                print(f"{args.flavour} is already installed.")
+                return
+            print(cody.update(args.flavour, args.version, args.force))
+
+
+def main() -> int:
+    args = build_parser().parse_args()
+    try:
+        run(args, GuideCody())
+    except GuideCodyError as error:
+        print(error, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    return 0

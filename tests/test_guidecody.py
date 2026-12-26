@@ -1,0 +1,223 @@
+import json
+import struct
+import zlib
+
+import pytest
+
+from guidecody import GuideCodyError
+from guidecody.core import GuideCody, server_config
+from guidecody.mods import parse_ids, read_tmod
+from guidecody.runtimes import RuntimeState, display_version, newest_vanilla, normalise_version
+from guidecody.settings import Settings
+
+
+class FakeServer:
+    """Stands in for a container. Versions listed in `broken` never come up."""
+
+    def __init__(self, cody, flavour, broken):
+        self.cody, self.flavour, self.broken = cody, flavour, broken
+        self.up, self.online = False, []
+
+    def running(self):
+        return self.up
+
+    def start(self):
+        self.up = True
+
+    def stop(self):
+        self.up = False
+
+    def players(self):
+        return self.online
+
+    def wait_until_ready(self, since, timeout):
+        run = self.cody.settings.run / self.flavour
+        slug = (run / "world").read_text()
+        file = self.cody.settings.worlds / slug / "Worlds" / f"{slug}.wld"
+        version = (run / "version").read_text()
+        file.write_text(f"{file.read_text() if file.exists() else ''}{version} ")
+        if version in self.broken:
+            raise GuideCodyError("crashed")
+
+
+@pytest.fixture
+def cody(tmp_path, monkeypatch):
+    cody = GuideCody(Settings(data=tmp_path, uid=0, gid=0, backups_kept=3))
+    cody.broken = set()
+    fakes = {f: FakeServer(cody, f, cody.broken) for f in ("vanilla", "tmodloader")}
+    monkeypatch.setattr(cody, "server", fakes.__getitem__)
+    monkeypatch.setattr(cody.runtimes, "install", lambda flavour, version: None)
+    for flavour, version in (("vanilla", "1461"), ("tmodloader", "v2026.10.3.1")):
+        cody.runtimes.save_state(flavour, RuntimeState(current=version, proven=True))
+    return cody
+
+
+def world_text(cody, slug):
+    return (cody.settings.worlds / slug / "Worlds" / f"{slug}.wld").read_text()
+
+
+def test_world_is_only_autocreated_once(cody):
+    world = cody.create("My World", "vanilla", seed="abc")
+    assert "autocreate=2" in server_config(cody.settings, world, "x")
+    world = cody.start("my world")
+    config = server_config(cody.settings, world, "x")
+    assert "autocreate=" not in config and "seed=" not in config
+
+
+def test_missing_world_file_is_an_error_not_a_new_world(cody):
+    cody.create("Lost", "vanilla")
+    cody.start("lost")
+    cody.stop()
+    (cody.settings.worlds / "lost/Worlds/lost.wld").unlink()
+    with pytest.raises(GuideCodyError, match="missing"):
+        cody.start("lost")
+
+
+def test_switching_worlds_waits_for_players_unless_forced(cody):
+    cody.create("One", "vanilla")
+    cody.create("Two", "tmodloader")
+    cody.start("one")
+    cody.server("vanilla").online = ["Ada"]
+    with pytest.raises(GuideCodyError, match="Ada"):
+        cody.start("two")
+    cody.start("two", force=True)
+    assert not cody.server("vanilla").up and cody.server("tmodloader").up
+
+
+def test_failed_update_puts_back_version_and_world(cody):
+    cody.create("Home", "vanilla")
+    cody.start("home")
+    before = world_text(cody, "home")
+    cody.broken.add("1462")
+    assert "didn't start" in cody.update("vanilla", "1.4.6.2")
+    assert cody.runtimes.state("vanilla").current == "1461"
+    # Only the relaunch on the old version touched the file, not the failed new one.
+    assert world_text(cody, "home") == before + "1461 "
+    assert cody.server("vanilla").up
+
+
+def test_updating_one_type_leaves_the_other_running(cody):
+    cody.create("Home", "vanilla")
+    cody.start("home")
+    cody.server("vanilla").online = ["Ada"]
+    assert "next start" in cody.update("tmodloader", "v2026.12.1.0")
+    assert cody.server("vanilla").up
+
+
+def test_restore_can_be_undone_and_backups_are_capped(cody):
+    cody.create("Home", "vanilla")
+    for _ in range(5):
+        cody.start("home")
+        cody.stop()
+    world = cody.store.get("home")
+    assert len(cody.store.backups(world)) == 3
+    oldest = cody.store.backups(world)[-1].name
+    after = world_text(cody, "home")
+    cody.restore("home", oldest)
+    assert world_text(cody, "home") != after
+    cody.restore("home")
+    assert world_text(cody, "home") == after
+
+
+def test_a_second_change_is_refused(cody):
+    with cody.lock(), pytest.raises(GuideCodyError, match="busy"):
+        cody.create("Late", "vanilla")
+
+
+@pytest.mark.parametrize("bad", ["../../etc", "a\nport=1", "", "---", "x" * 28])
+def test_names_cannot_escape_or_inject(cody, bad):
+    try:
+        world = cody.create(bad, "vanilla")
+    except GuideCodyError:
+        return
+    assert cody.store.folder(world.slug).parent == cody.settings.worlds
+
+
+def test_password_cannot_add_settings_and_is_private(cody):
+    cody.create("Home", "vanilla")
+    with pytest.raises(GuideCodyError):
+        cody.set_password("home", "x\nmaxplayers=255")
+    cody.set_password("home", "secret")
+    assert (cody.settings.worlds / "home/world.json").stat().st_mode & 0o077 == 0
+
+
+def test_parse_ids():
+    link = "https://steamcommunity.com/sharedfiles/filedetails/?id=2824688072&searchtext="
+    assert parse_ids(f"2824688072, {link}\n2824688266") == ["2824688072", "2824688266"]
+    for bad in ("calamity", "https://example.com/?id=abc", "12; rm"):
+        with pytest.raises(GuideCodyError):
+            parse_ids(bad)
+
+
+def text(value):
+    data = value.encode()
+    assert len(data) < 128
+    return bytes([len(data)]) + data
+
+
+def make_tmod(path, name, needs, compress):
+    info = b"".join([text("author"), text("me" * 40), text("modReferences"), *map(text, needs), text(""),
+                     text("!hideCode"), text("side"), b"\x01", text("version"), text("1.0"), text("")])
+    stored = info
+    if compress:
+        deflate = zlib.compressobj(wbits=-15)
+        stored = deflate.compress(info) + deflate.flush()
+    body = text(name) + text("1.0") + struct.pack("<i", 2)
+    body += text("icon.png") + struct.pack("<ii", 3, 3)
+    body += text("Info") + struct.pack("<ii", len(info), len(stored)) + b"abc" + stored
+    path.write_bytes(b"TMOD" + text("2026.10.3.1") + bytes(276) + struct.pack("<i", len(body)) + body)
+
+
+def install_mod(cody, mod_id, name, needs, compress=False):
+    folder = cody.mods.content(mod_id) / "2026.10"
+    folder.mkdir(parents=True)
+    make_tmod(folder / f"{name}.tmod", name, needs, compress)
+
+
+def test_mods_are_enabled_by_internal_name_and_dependencies_checked(cody, monkeypatch):
+    monkeypatch.setattr("guidecody.mods.look_up", lambda ids: {i: "" for i in ids})
+    monkeypatch.setattr(cody.mods, "download", lambda ids: None)
+    install_mod(cody, "1000001", "BigMod", ["Library@1.2"], compress=True)
+    install_mod(cody, "1000002", "Library", [])
+    cody.create("Modded", "tmodloader")
+    with pytest.raises(GuideCodyError, match=r"Library \(needed by BigMod\)"):
+        cody.set_mods("modded", "1000001")
+    assert cody.store.get("modded").mods == []
+    cody.set_mods("modded", "1000001 1000002")
+    enabled = json.loads((cody.settings.worlds / "modded/Mods/enabled.json").read_text())
+    assert enabled == ["BigMod", "Library"]
+    cody.create("Plain", "vanilla")
+    with pytest.raises(GuideCodyError, match="vanilla"):
+        cody.set_mods("plain", "1000001")
+
+
+def test_broken_mod_file_is_reported(tmp_path):
+    (tmp_path / "x.tmod").write_bytes(b"TMOD\x05ab")
+    with pytest.raises(GuideCodyError, match="x.tmod"):
+        read_tmod(tmp_path / "x.tmod")
+
+
+def test_versions():
+    assert normalise_version("vanilla", "1.4.6.2") == "1462"
+    assert display_version("vanilla", "1462") == "1.4.6.2"
+    assert normalise_version("tmodloader", "2026.10.3.1") == "v2026.10.3.1"
+    with pytest.raises(GuideCodyError):
+        normalise_version("tmodloader", "../../x")
+    assert newest_vanilla('["terraria-server-1449.zip","terraria-server-1462.zip"]') == "1462"
+    assert newest_vanilla('["terraria-server-14410.zip","terraria-server-1449.zip"]') == "14410"
+
+
+def test_a_mod_that_does_not_load_stops_the_start(cody, monkeypatch):
+    monkeypatch.setattr("guidecody.mods.look_up", lambda ids: {i: "" for i in ids})
+    monkeypatch.setattr(cody.mods, "download", lambda ids: None)
+    install_mod(cody, "1000001", "BigMod", [])
+    cody.create("Modded", "tmodloader")
+    cody.set_mods("modded", "1000001")
+    log = cody.runtimes.folder("tmodloader", "v2026.10.3.1") / "tModLoader-Logs/server.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("[tML]: Adding Content: ModLoader (tModLoader) v2026.10.3.1")
+    with pytest.raises(GuideCodyError, match="couldn't load: BigMod"):
+        cody.start("modded")
+    assert not cody.server("tmodloader").up
+    log.write_text("[tML]: Adding Content: BigMod (Big Mod) v1.0")
+    assert cody.start("modded").generated
