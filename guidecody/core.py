@@ -66,7 +66,9 @@ class GuideCody:
     def status(self) -> dict:
         active = self.active()
         if not active:
-            return {"running": False}
+            recent = [{"name": w.name, "flavour": w.flavour, "last_played": w.last_played}
+                      for w in self.store.all()[:3]]
+            return {"running": False, "recent": recent}
         server, world = active
         try:
             players = server.players()
@@ -75,7 +77,8 @@ class GuideCody:
         version = self.runtimes.state(world.flavour).current
         return {"running": True, "world": world.name, "flavour": world.flavour,
                 "version": display_version(world.flavour, version), "players": players,
-                "max_players": world.max_players, "address": self.settings.address,
+                "started_at": int(server.started_at().timestamp()), "max_players": world.max_players,
+                "address": self.settings.address,
                 "port": self.settings.port, "password": bool(world.password)}
 
     def storage_key(self) -> str:

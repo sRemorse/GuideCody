@@ -59,11 +59,10 @@ class Do(ui.Button):
 
 # Sending
 
-async def say(interaction, card: Card, private: bool = True) -> None:
+async def say(interaction, card: Card, private: bool = True) -> discord.WebhookMessage | None:
     if interaction.response.is_done():
-        await interaction.followup.send(**card.message, ephemeral=private)
-    else:
-        await interaction.response.send_message(**card.message, ephemeral=private)
+        return await interaction.followup.send(**card.message, ephemeral=private, wait=True)
+    await interaction.response.send_message(**card.message, ephemeral=private)
 
 
 async def report(interaction, error: Exception) -> None:
@@ -78,17 +77,26 @@ async def report(interaction, error: Exception) -> None:
 
 
 async def announce(interaction, embed: GuideEmbed) -> None:
-    """Post a result. Discord only lets a bot answer a command for 15 minutes, and mods can take longer."""
+    """Post a result, in place of the message that said it was being worked on if there is one.
+
+    Discord only lets a bot answer a command for 15 minutes, and mods can take longer."""
     embed.asked_by(interaction.user)
+    progress = interaction.extras.pop("progress", None)
     try:
-        await interaction.followup.send(embed=embed)
+        if progress:
+            await progress.edit(embed=embed)
+        else:
+            await interaction.followup.send(embed=embed)
     except discord.HTTPException:
         await interaction.channel.send(embed=embed)
 
 
 async def work(interaction, doing: str, note: str, method: str, **arguments):
     """Say publicly what is happening, do it, and return the result or None if it failed."""
-    await say(interaction, Card(GuideEmbed(doing, note, BUSY).asked_by(interaction.user)), private=False)
+    if not interaction.response.is_done():
+        await interaction.response.defer()
+    card = Card(GuideEmbed(doing, note, BUSY).asked_by(interaction.user))
+    interaction.extras["progress"] = await say(interaction, card, private=False)
     try:
         return await interaction.client.manager.call(method, **arguments)
     except ManagerError as error:
@@ -102,19 +110,19 @@ async def work(interaction, doing: str, note: str, method: str, **arguments):
 
 def status_embed(status: dict) -> GuideEmbed:
     if not status["running"]:
-        return GuideEmbed("Nothing is running", "Pick a world to start it.", IDLE)
+        lines = ["Pick a world to start it.", *(world_line(world) for world in status["recent"])]
+        return GuideEmbed("Nothing is running", "\n\n".join(lines), IDLE)
     if status["players"] is None:
-        players = "the server isn't answering yet"
-    else:
-        players = f"{len(status['players'])} of {status['max_players']}"
-        if status["players"]:
-            players += f" ({esc(', '.join(status['players']))})"
-    return GuideEmbed(f"{esc(status['world'])} is running", style=OK, fields={
-        "Address": f"`{status['address'] or 'ask the host'}`",
-        "Port": f"`{status['port']}`",
-        "Password": "needed" if status["password"] else "none",
-        "Players": players,
-        "Server": f"{TYPES[status['flavour']]} {status['version']}"})
+        return GuideEmbed(f"{esc(status['world'])} is starting", "It can't be joined yet.", BUSY)
+    online = status["players"]
+    # Discord fits three short fields on a row, then gives the players a full row of their own.
+    embed = GuideEmbed(
+        esc(status["world"]),
+        f"{TYPES[status['flavour']]} {status['version']} · started <t:{status['started_at']}:R>", OK,
+        {"Address": f"`{status['address'] or 'ask the host'}`", "Port": f"`{status['port']}`",
+         "Password": "🔒 Needed" if status["password"] else "🔓 None"})
+    return embed.add_field(name=f"Players · {len(online)}/{status['max_players']}",
+                           value=esc(", ".join(online)) or "Nobody online", inline=False)
 
 
 def activity_text(status: dict) -> str:
@@ -126,9 +134,13 @@ def activity_text(status: dict) -> str:
     return f"{status['world']}: {len(status['players'])}/{status['max_players']} players"
 
 
+def last_played(world: dict) -> str:
+    return f"<t:{timestamp(world['last_played'])}:R>" if world["last_played"] else ""
+
+
 def world_line(world: dict) -> str:
-    played = f"<t:{timestamp(world['last_played'])}:R>" if world["last_played"] else "never played"
-    return f"**{esc(world['name'])}** · {TYPES[world['flavour']]} · {played}"
+    played = f"last played {last_played(world)}" if world["last_played"] else "never played"
+    return f"**{esc(world['name'])}**\n{TYPES[world['flavour']]} · {played}"
 
 
 def timestamp(iso: str) -> int:
@@ -185,7 +197,7 @@ async def pick_world(interaction) -> None:
     if not worlds:
         empty = GuideEmbed("No worlds yet", "Create the first one.", IDLE)
         return await say(interaction, Card(empty, new_world_button()))
-    text = "\n".join(world_line(w) for w in worlds[:25])
+    text = "\n\n".join(world_line(w) for w in worlds[:25])
     older = f"{len(worlds) - 25} older worlds aren't shown. Use /start and type the name." if len(worlds) > 25 else ""
     await say(interaction, Card(GuideEmbed("Worlds", text, footer=older), WorldMenu(worlds[:25])))
 
@@ -197,17 +209,18 @@ async def show_world(interaction, name: str) -> None:
     await say(interaction, world_card(world))
 
 
-def world_card(world: dict, title: str = "", style: Style = INFO) -> Card:
+def world_card(world: dict, title: str = "", style: Style = INFO, note: str = "") -> Card:
     slug = world["slug"]
-    fields = {"Server": TYPES[world["flavour"]], "Size": world["size"].title(),
-              "Difficulty": world["difficulty"].title(), "Password": "set" if world["password"] else "none"}
+    kind = f"{TYPES[world['flavour']]} · {world['size'].title()} · {world['difficulty'].title()}"
+    fields = {"Last played": last_played(world) or "Never", "Password": "🔒 Set" if world["password"] else "🔓 None"}
     buttons = [Do("Start", lambda i: start_world(i, slug), discord.ButtonStyle.success),
                Do("Password", lambda i: open_password(i, slug))]
     if world["flavour"] == "tmodloader":
         fields["Mods"] = str(len(world["mods"]))
         buttons.append(Do("Mods", lambda i: open_mods(i, slug)))
     buttons.append(Do("Back up", lambda i: back_up(i, slug)))
-    return Card(GuideEmbed(title or esc(world["name"]), style=style, fields=fields), *buttons)
+    body = f"{kind}\n\n{note}" if note else kind
+    return Card(GuideEmbed(title or esc(world["name"]), body, style, fields), *buttons)
 
 
 async def back_up(interaction, name: str) -> None:
@@ -242,7 +255,7 @@ async def open_new_world(interaction) -> None:
 
 
 def new_world_button(**options) -> Do:
-    return Do("New world", open_new_world, discord.ButtonStyle.primary, **options)
+    return Do("New world", open_new_world, **options)
 
 
 class WorldMenu(ui.Select):
@@ -301,11 +314,9 @@ class ImportPopup(Popup, title="Import a world"):
             raise ManagerError("Those files are too big. Put them in a zip and try again.")
         files = {file.filename: base64.b64encode(await file.read()).decode() for file in self.files.values}
         world = await interaction.client.manager.call("import_world", files=files, name=self.name.value)
-        card = world_card(world, f"Imported {esc(world['name'])}", OK)
-        card.embed.description = ("Set the mods it was made with before you start it."
-                                  if world["flavour"] == "tmodloader" else
-                                  "There was no .twld file, so this is a vanilla world.")
-        await say(interaction, card)
+        note = ("Set the mods it was made with before you start it." if world["flavour"] == "tmodloader" else
+                "There was no .twld file, so this is a vanilla world.")
+        await say(interaction, world_card(world, f"Imported {esc(world['name'])}", OK, note))
 
 
 class PasswordPopup(Popup, title="World password"):
@@ -375,11 +386,15 @@ def restart_note(result: dict) -> str:
 class Panel(Card):
     """The lasting control panel. Fixed custom IDs keep its buttons working after the bot restarts."""
 
-    def __init__(self, embed: GuideEmbed | None = None):
+    def __init__(self, embed: GuideEmbed | None = None, running: bool = True):
+        embed = embed or GuideEmbed("Guide Cody")
         super().__init__(
-            embed or GuideEmbed("Guide Cody"),
-            Do("Worlds", pick_world, discord.ButtonStyle.success, custom_id="guidecody:worlds"),
+            embed.set_footer(text="Updates every minute"),
+            Do("Worlds", pick_world, discord.ButtonStyle.primary, custom_id="guidecody:worlds"),
             new_world_button(custom_id="guidecody:new"),
-            Do("Stop", stop_world, discord.ButtonStyle.danger, custom_id="guidecody:stop"),
-            Do("Status", show_status, custom_id="guidecody:status"),
+            Do("Stop", stop_world, discord.ButtonStyle.danger, custom_id="guidecody:stop", disabled=not running),
             timeout=None)
+
+
+def panel(status: dict) -> Panel:
+    return Panel(status_embed(status), status["running"])

@@ -82,11 +82,12 @@ class GuideCodyBot(discord.Client):
         """Update the bot's activity and its panel. Never lets a problem reach the caller."""
         try:
             status = await self.manager.call("status")
-            embed, activity = ui.status_embed(status), ui.activity_text(status)
+            panel, activity = ui.panel(status), ui.activity_text(status)
         except ManagerError as error:
-            embed, activity = GuideEmbed("Guide Cody has a problem", esc(str(error)), FAILED), "Not available"
+            panel = ui.Panel(GuideEmbed("Guide Cody has a problem", esc(str(error)), FAILED))
+            activity = "Not available"
         await self.show_activity(activity)
-        await self.show_panel(embed)
+        await self.show_panel(panel)
 
     async def show_activity(self, text: str) -> None:
         if text == self._activity or not self.is_ready():
@@ -97,16 +98,16 @@ class GuideCodyBot(discord.Client):
         except (discord.DiscordException, OSError):
             log.warning("Couldn't update the activity", exc_info=True)
 
-    async def show_panel(self, embed: GuideEmbed) -> None:
+    async def show_panel(self, panel: ui.Panel) -> None:
         if not self.panel_file.exists():
             return
-        if embed == self._shown:
+        if panel.embed == self._shown:
             return
         place = json.loads(self.panel_file.read_text())
         message = self.get_partial_messageable(place["channel"]).get_partial_message(place["message"])
         try:
-            await message.edit(**ui.Panel(embed).message)
-            self._shown = embed
+            await message.edit(**panel.message)
+            self._shown = panel.embed
         except discord.NotFound:
             self.panel_file.unlink(missing_ok=True)
         except discord.HTTPException:
@@ -143,7 +144,7 @@ def add_commands(tree: Tree) -> None:
     @tree.command(description="Post the control panel in this channel")
     async def panel(interaction: discord.Interaction):
         await interaction.response.defer()
-        card = ui.Panel(ui.status_embed(await interaction.client.manager.call("status")))
+        card = ui.panel(await interaction.client.manager.call("status"))
         message = await interaction.followup.send(**card.message, wait=True)
         interaction.client.remember_panel(message)
 

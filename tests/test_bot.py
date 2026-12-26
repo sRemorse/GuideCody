@@ -22,6 +22,7 @@ class Recorder:
 
     def __init__(self, bot, user_id=1, roles=(ROLE,), guild_id=GUILD, expired=False, pressed=False):
         self.client, self.guild_id, self.seen, self.embeds, self._done = bot, guild_id, [], [], False
+        self.extras, self.edits = {}, 0
         self.type = discord.InteractionType.component if pressed else discord.InteractionType.application_command
         self.inherited = None
         self.guild = SimpleNamespace(owner_id=OWNER)
@@ -44,7 +45,7 @@ class Recorder:
         if self.type is discord.InteractionType.application_command:
             self.inherited = ephemeral
 
-    async def _send(self, embed, view=None, ephemeral=False, **_):
+    async def _send(self, embed, view=None, ephemeral=False, wait=False):
         self._done = True
         if self.inherited is not None:
             ephemeral, self.inherited = self.inherited, None
@@ -58,8 +59,15 @@ class Recorder:
 
     async def _followup(self, **options):
         if not self.expired or not self.seen:
-            return await self._send(**options)
+            await self._send(**options)
+            return SimpleNamespace(edit=self._edit)
         raise discord.HTTPException(SimpleNamespace(status=401, reason="expired"), "Invalid Webhook Token")
+
+    async def _edit(self, embed):
+        if self.expired:
+            raise discord.HTTPException(SimpleNamespace(status=401, reason="expired"), "Invalid Webhook Token")
+        self.embeds[-1] = embed
+        self.edits += 1
 
     async def _channel(self, embed):
         self.embeds.append(embed)
@@ -139,7 +147,7 @@ async def test_create_start_and_stop_through_the_ui(bot, cody):
     assert "Created My \\*World\\*" in created.text and created.seen[-1][1]
     who = Recorder(bot, pressed=True)
     await created.button("Start").callback(who)
-    assert "is running" in who.text and who.seen[-1][1] is False
+    assert "Nobody online" in who.text and who.seen[-1][1] is False
     assert cody.server("vanilla").up
     who = await run(bot, "stop")
     assert "Stopped My" in who.text and who.seen[-1][1] is False
@@ -168,9 +176,11 @@ async def test_only_the_owner_can_switch_away_from_players(bot, cody):
     assert cody.server("tmodloader").up
 
 
-async def test_starting_by_command_is_public(bot):
+async def test_starting_is_one_public_message_that_turns_into_the_result(bot):
     await new_world(bot, "Home")
-    assert [private for _, private, _ in (await run(bot, "start", world="home")).seen] == [False, False]
+    who = await run(bot, "start", world="home")
+    assert [private for _, private, _ in who.seen] == [False]
+    assert who.edits == 1 and "🟢 Home" in who.text and "Starting" not in who.text
 
 
 async def test_changing_mods_of_an_existing_world_warns_first(bot, cody, monkeypatch):
@@ -291,8 +301,8 @@ async def test_long_lists_fit_and_never_split_a_line(bot):
 async def test_status_embed_shows_how_to_join(bot, cody):
     await new_world(bot, "Home")
     who = await run(bot, "start", world="home")
-    for part in ("Home is running", "Port: `7777`", "Players: 0 of 8", "Server: Vanilla 1.4.6.1",
-                 "Asked for by Bea"):
+    for part in ("🟢 Home", "Port: `7777`", "Password: 🔓 None", "Players · 0/8: Nobody online",
+                 "Vanilla 1.4.6.1 · started <t:", "Asked for by Bea"):
         assert part in who.text
 
 
@@ -315,8 +325,9 @@ async def test_activity_shows_the_world_and_player_count(bot, cody, monkeypatch)
 async def test_panel_is_posted_remembered_and_kept_current(bot, cody, monkeypatch):
     edits = []
 
-    async def edit(**message):
-        edits.append(message["embed"].title)
+    async def edit(embed, view):
+        stop = next(button for button in view.children if button.label == "Stop")
+        edits.append((embed.title, stop.disabled))
 
     place = SimpleNamespace(get_partial_message=lambda i: SimpleNamespace(edit=edit))
     monkeypatch.setattr(bot, "get_partial_messageable", lambda i: place)
@@ -333,4 +344,6 @@ async def test_panel_is_posted_remembered_and_kept_current(bot, cody, monkeypatc
     await bot.refresh()
     await new_world(bot, "Home")
     await run(bot, "start", world="home")
-    assert edits == ["⚪ Nothing is running", "🟢 Home is running"]
+    await run(bot, "stop")
+    assert edits == [("⚪ Nothing is running", True), ("🟢 Home", False), ("⚪ Nothing is running", True)]
+    assert "**Home**" in bot._shown.description and "every minute" in bot._shown.footer.text

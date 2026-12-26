@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 
 from guidecody import GuideCodyError
@@ -24,6 +26,9 @@ class FakeServer:
 
     def players(self):
         return self.online
+
+    def started_at(self):
+        return datetime(2026, 1, 1, tzinfo=UTC)
 
     def log_of_this_run(self):
         return self.lines
