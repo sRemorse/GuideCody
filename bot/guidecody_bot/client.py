@@ -9,6 +9,7 @@ from discord.ext import tasks
 
 from guidecody_bot import ui
 from guidecody_bot.access import check, is_owner
+from guidecody_bot.embeds import FAILED, OK, GuideEmbed, esc
 from guidecody_bot.manager import Manager, ManagerError
 
 log = logging.getLogger(__name__)
@@ -28,7 +29,8 @@ class Tree(app_commands.CommandTree):
 
     async def on_error(self, interaction, error):
         if isinstance(error, app_commands.CheckFailure):
-            return await ui.say(interaction, ui.Card("Only the server's owner can do that.", ui.RED))
+            embed = GuideEmbed("Owner only", "Only the server's owner can do that.", FAILED)
+            return await ui.say(interaction, ui.Card(embed))
         await ui.report(interaction, error)
 
 
@@ -39,7 +41,7 @@ class GuideCodyBot(discord.Client):
                          allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True))
         self.config, self.manager = config, manager
         self.tree = Tree(self)
-        self._shown = ""
+        self._shown: GuideEmbed | None = None
         add_commands(self.tree)
 
     async def setup_hook(self):
@@ -72,23 +74,23 @@ class GuideCodyBot(discord.Client):
 
     def remember_panel(self, message: discord.Message) -> None:
         self.panel_file.write_text(json.dumps({"channel": message.channel.id, "message": message.id}))
-        self._shown = ""
+        self._shown = None
 
     async def refresh_panel(self) -> None:
         """Update the panel message if there is one. Never lets a problem reach the caller."""
         if not self.panel_file.exists():
             return
         try:
-            text, colour = ui.status_text(await self.manager.call("status"))
+            embed = ui.status_embed(await self.manager.call("status"))
         except ManagerError as error:
-            text, colour = f"## Guide Cody\n{error}", ui.RED
-        if text == self._shown:
+            embed = GuideEmbed("Guide Cody has a problem", esc(str(error)), FAILED)
+        if embed == self._shown:
             return
         place = json.loads(self.panel_file.read_text())
         message = self.get_partial_messageable(place["channel"]).get_partial_message(place["message"])
         try:
-            await message.edit(view=ui.Panel(text, colour))
-            self._shown = text
+            await message.edit(**ui.Panel(embed).message)
+            self._shown = embed
         except discord.NotFound:
             self.panel_file.unlink(missing_ok=True)
         except discord.HTTPException:
@@ -125,8 +127,8 @@ def add_commands(tree: Tree) -> None:
     @tree.command(description="Post the control panel in this channel")
     async def panel(interaction: discord.Interaction):
         await interaction.response.defer()
-        message = await interaction.followup.send(
-            view=ui.Panel(*ui.status_text(await interaction.client.manager.call("status"))), wait=True)
+        card = ui.Panel(ui.status_embed(await interaction.client.manager.call("status")))
+        message = await interaction.followup.send(**card.message, wait=True)
         interaction.client.remember_panel(message)
 
     @tree.command(description="See what is running and how to join")
@@ -157,19 +159,19 @@ def add_commands(tree: Tree) -> None:
     @app_commands.describe(backup="The newest one if you leave this out")
     @owner_only
     async def restore(interaction: discord.Interaction, world: str, backup: str = ""):
-        used = await ui.work(interaction, "### Restoring a backup…", "restore", name=world, backup=backup)
+        used = await ui.work(interaction, f"Restoring {esc(world)}", "", "restore", name=world, backup=backup)
         if used:
-            await ui.announce(interaction, f"### Restored {ui.esc(world)}\nFrom `{used}`.", ui.GREEN)
+            await ui.announce(interaction, GuideEmbed(f"Restored {esc(world)}", f"From the backup `{used}`.", OK))
 
     @tree.command(description="Update one server type (owner only)")
     @app_commands.choices(server=[app_commands.Choice(name=n, value=v) for v, n in ui.TYPES.items()])
     @app_commands.describe(version="The latest one if you leave this out, otherwise e.g. 1.4.6.2 or v2026.10.3.1")
     @owner_only
     async def update(interaction: discord.Interaction, server: str, version: str = ""):
-        result = await ui.work(interaction, f"### Updating {ui.TYPES[server]}…", "update",
+        result = await ui.work(interaction, f"Updating {ui.TYPES[server]}", "", "update",
                                flavour=server, version=version)
         if result:
-            await ui.announce(interaction, ui.esc(result), ui.GREEN)
+            await ui.announce(interaction, GuideEmbed("Update finished", esc(result), OK))
 
     world_group = app_commands.Group(name="world", description="Create and browse worlds")
     mods_group = app_commands.Group(name="mods", description="Mods for tModLoader worlds")

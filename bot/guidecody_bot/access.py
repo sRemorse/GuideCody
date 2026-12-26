@@ -2,6 +2,8 @@
 
 import discord
 
+from guidecody_bot.embeds import FAILED, GuideEmbed
+
 
 def allowed(interaction: discord.Interaction) -> bool:
     config = interaction.client.config
@@ -17,7 +19,8 @@ def is_owner(interaction: discord.Interaction) -> bool:
 
 
 async def refuse(interaction: discord.Interaction) -> None:
-    await interaction.response.send_message("You don't have the role for this bot.", ephemeral=True)
+    embed = GuideEmbed("No access", "You don't have the role for this bot.", FAILED)
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 async def check(interaction: discord.Interaction) -> bool:

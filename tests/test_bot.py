@@ -7,6 +7,7 @@ import discord
 import pytest
 from guidecody_bot import ui
 from guidecody_bot.client import Config, GuideCodyBot
+from guidecody_bot.embeds import GuideEmbed, clip
 from guidecody_bot.manager import Manager, ManagerError
 
 from guidecody.service import make_server
@@ -16,15 +17,17 @@ GUILD, ROLE, OWNER = 10, 20, 30
 
 
 class Recorder:
-    """Records what a person would see. `seen` holds (kind, private, payload)."""
+    """Records what a person would see. `seen` holds (kind, private, view or pop-up), `embeds` the embeds."""
 
     def __init__(self, bot, user_id=1, roles=(ROLE,), guild_id=GUILD, expired=False):
-        self.client, self.guild_id, self.seen, self._done = bot, guild_id, [], False
+        self.client, self.guild_id, self.seen, self.embeds, self._done = bot, guild_id, [], [], False
         self.type = discord.InteractionType.application_command
         self.guild = SimpleNamespace(owner_id=OWNER)
         self.namespace = SimpleNamespace(world="")
         self.user = object.__new__(discord.Member)
-        self.user._user = SimpleNamespace(id=user_id, mention=f"<@{user_id}>")
+        self.user._user = SimpleNamespace(
+            id=user_id, global_name="Bea", name="bea", avatar=SimpleNamespace(url="https://x.test/a.png"))
+        self.user.nick = self.user._avatar = None
         self.user._roles = discord.utils.SnowflakeList(roles)
         self.user.guild = SimpleNamespace(get_role=lambda i: SimpleNamespace(id=i))
         self.response = SimpleNamespace(is_done=lambda: self._done, defer=self._defer,
@@ -36,20 +39,24 @@ class Recorder:
     async def _defer(self, **_):
         self._done = True
 
-    async def _send(self, content=None, view=None, ephemeral=False, **_):
+    async def _send(self, embed, view=None, ephemeral=False, **_):
         self._done = True
+        embed.to_dict()
+        assert len(embed) <= 6000 and len(embed.title) <= 256
+        assert all(f.value and len(f.value) <= 1024 for f in embed.fields)
         if view:
             view.to_components()
-            assert view.content_length() <= 4000
-        self.seen.append(("message", ephemeral, view or content))
+        self.embeds.append(embed)
+        self.seen.append(("message", ephemeral, view))
 
     async def _followup(self, **options):
         if not self.expired or not self.seen:
             return await self._send(**options)
         raise discord.HTTPException(SimpleNamespace(status=401, reason="expired"), "Invalid Webhook Token")
 
-    async def _channel(self, view):
-        self.seen.append(("channel", False, view))
+    async def _channel(self, embed):
+        self.embeds.append(embed)
+        self.seen.append(("channel", False, None))
 
     async def _modal(self, modal):
         modal.to_dict()
@@ -58,17 +65,12 @@ class Recorder:
 
     @property
     def text(self):
-        parts = []
-        for _, _, view in self.seen:
-            if isinstance(view, str):
-                parts.append(view)
-            elif isinstance(view, ui.Card):
-                parts += [i.content for i in view.walk_children() if isinstance(i, discord.ui.TextDisplay)]
-        return "\n".join(parts)
+        return "\n".join(str(part) for e in self.embeds for part in
+                         (e.title, e.description, *(f"{f.name}: {f.value}" for f in e.fields), e.footer.text))
 
     def button(self, label):
         view = self.seen[-1][2]
-        return next(i for i in view.walk_children() if isinstance(i, ui.Do) and i.label == label)
+        return next(i for i in view.children if isinstance(i, ui.Do) and i.label == label)
 
 
 @pytest.fixture
@@ -118,10 +120,10 @@ async def new_world(bot, name, flavour="vanilla"):
     {"roles": ()}, {"roles": (99,)}, {"guild_id": 11}, {"user_id": OWNER, "roles": ()}])
 async def test_everything_is_refused_without_the_role_in_the_right_server(bot, options):
     who = await run(bot, "stop", Recorder(bot, **options))
-    assert who.text == "You don't have the role for this bot." and who.seen[0][1]
-    for view in (ui.Panel(), ui.Card("x"), ui.NewWorldPopup()):
+    assert "You don't have the role" in who.text and who.seen[0][1]
+    for view in (ui.Panel(), ui.Card(GuideEmbed("x")), ui.NewWorldPopup()):
         assert not await view.interaction_check(Recorder(bot, **options))
-    for view in (ui.Panel(), ui.Card("x"), ui.NewWorldPopup()):
+    for view in (ui.Panel(), ui.Card(GuideEmbed("x")), ui.NewWorldPopup()):
         assert await view.interaction_check(Recorder(bot))
 
 
@@ -132,7 +134,7 @@ async def test_create_start_and_stop_through_the_ui(bot, cody):
     await created.button("Start").callback(who)
     assert "is running" in who.text and who.seen[-1][1] is False
     assert cody.server("vanilla").up
-    assert "Saved and stopped" in (await run(bot, "stop")).text
+    assert "Stopped My" in (await run(bot, "stop")).text
     assert not cody.server("vanilla").up
 
 
@@ -209,3 +211,41 @@ async def test_commands_and_panel_are_valid_for_discord(bot):
     for command in bot.tree.get_commands():
         command.to_dict(bot.tree)
     assert ui.Panel().is_persistent()
+
+
+async def test_long_lists_fit_and_never_split_a_line(bot):
+    lines = [f"- [Mod {n}](<{ui.WORKSHOP}{n}>)" for n in range(200)]
+    shown = clip("\n".join(lines)).splitlines()
+    assert shown[-1] == "…" and all(line in lines for line in shown[:-1])
+
+
+async def test_status_embed_shows_how_to_join(bot, cody):
+    await new_world(bot, "Home")
+    who = await run(bot, "start", world="home")
+    for part in ("Home is running", "Port: `7777`", "Players: 0 of 8", "Server: Vanilla 1.4.6.1",
+                 "Asked for by Bea"):
+        assert part in who.text
+
+
+async def test_panel_is_posted_remembered_and_kept_current(bot, cody, monkeypatch):
+    edits = []
+
+    async def edit(**message):
+        edits.append(message["embed"].title)
+
+    place = SimpleNamespace(get_partial_message=lambda i: SimpleNamespace(edit=edit))
+    monkeypatch.setattr(bot, "get_partial_messageable", lambda i: place)
+    who = Recorder(bot)
+    send = who.followup.send
+
+    async def sent(**options):
+        await send(**options)
+        return SimpleNamespace(id=5, channel=SimpleNamespace(id=6))
+    who.followup.send = sent
+    await run(bot, "panel", who)
+    assert who.button("Worlds") and "Nothing is running" in who.text
+    await bot.refresh_panel()
+    await bot.refresh_panel()
+    await new_world(bot, "Home")
+    await run(bot, "start", world="home")
+    assert edits == ["⚪ Nothing is running", "🟢 Home is running"]

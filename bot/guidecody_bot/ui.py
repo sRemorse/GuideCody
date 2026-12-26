@@ -1,4 +1,4 @@
-"""Cards, menus and pop-ups, built with Discord's Components V2."""
+"""Replies are embeds with buttons under them. Anything that needs typing opens a pop-up."""
 
 import logging
 
@@ -6,29 +6,28 @@ import discord
 from discord import ui
 
 from guidecody_bot.access import check, is_owner
+from guidecody_bot.embeds import ASK, BUSY, FAILED, IDLE, INFO, OK, GuideEmbed, Style, esc
 from guidecody_bot.manager import ManagerError, PlayersOnline
 
 log = logging.getLogger(__name__)
 
-GREEN, GREY, AMBER, RED = 0x3BA55D, 0x80848E, 0xF0B232, 0xDA373C
 TYPES = {"vanilla": "Vanilla", "tmodloader": "tModLoader"}
 WORKSHOP = "https://steamcommunity.com/sharedfiles/filedetails/?id="
 
 
-def esc(text: str) -> str:
-    return discord.utils.escape_markdown(discord.utils.escape_mentions(text))
+class Card(ui.View):
+    """An embed and the buttons under it, which check who presses them."""
 
-
-def clip(text: str, limit: int = 3500) -> str:
-    return text if len(text) <= limit else text[:limit - 2].rsplit("\n", 1)[0] + "\n…"
-
-
-class Card(ui.LayoutView):
-    """A coloured box of text with optional rows of buttons."""
-
-    def __init__(self, text: str, colour: int = GREY, *rows: ui.ActionRow, timeout: float | None = 840):
+    def __init__(self, embed: GuideEmbed, *items: ui.Item, timeout: float | None = 840):
         super().__init__(timeout=timeout)
-        self.add_item(ui.Container(ui.TextDisplay(clip(text)), *rows, accent_colour=colour))
+        self.embed = embed
+        for item in items:
+            self.add_item(item)
+
+    @property
+    def message(self) -> dict:
+        """What to pass to Discord when sending this."""
+        return {"embed": self.embed, "view": self} if self.children else {"embed": self.embed}
 
     async def interaction_check(self, interaction):
         return await check(interaction)
@@ -58,11 +57,11 @@ class Do(ui.Button):
 
 # Sending
 
-async def say(interaction, view: ui.LayoutView, private: bool = True) -> None:
+async def say(interaction, card: Card, private: bool = True) -> None:
     if interaction.response.is_done():
-        await interaction.followup.send(view=view, ephemeral=private)
+        await interaction.followup.send(**card.message, ephemeral=private)
     else:
-        await interaction.response.send_message(view=view, ephemeral=private)
+        await interaction.response.send_message(**card.message, ephemeral=private)
 
 
 async def report(interaction, error: Exception) -> None:
@@ -71,46 +70,49 @@ async def report(interaction, error: Exception) -> None:
         log.error("Unexpected error", exc_info=error)
         error = "Something went wrong. The bot's log has the details."
     try:
-        await say(interaction, Card(esc(str(error)), RED))
+        await say(interaction, Card(GuideEmbed("That didn't work", esc(str(error)), FAILED)))
     except discord.HTTPException:
         log.warning("Couldn't deliver an error message", exc_info=True)
 
 
-async def announce(interaction, text: str, colour: int) -> None:
+async def announce(interaction, embed: GuideEmbed) -> None:
     """Post a result. Discord only lets a bot answer a command for 15 minutes, and mods can take longer."""
-    text = f"{text}\n-# Asked for by {interaction.user.mention}"
+    embed.asked_by(interaction.user)
     try:
-        await interaction.followup.send(view=Card(text, colour))
+        await interaction.followup.send(embed=embed)
     except discord.HTTPException:
-        await interaction.channel.send(view=Card(text, colour))
+        await interaction.channel.send(embed=embed)
 
 
-async def work(interaction, doing: str, method: str, **arguments):
+async def work(interaction, doing: str, note: str, method: str, **arguments):
     """Say publicly what is happening, do it, and return the result or None if it failed."""
-    await say(interaction, Card(f"{doing}\n-# Asked for by {interaction.user.mention}", AMBER), private=False)
+    await say(interaction, Card(GuideEmbed(doing, note, BUSY).asked_by(interaction.user)), private=False)
     try:
         return await interaction.client.manager.call(method, **arguments)
     except ManagerError as error:
-        await announce(interaction, esc(str(error)), RED)
+        await announce(interaction, GuideEmbed("That didn't work", esc(str(error)), FAILED))
         return None
     finally:
         await interaction.client.refresh_panel()
 
 
-# Text
+# Embeds
 
-def status_text(status: dict) -> tuple[str, int]:
+def status_embed(status: dict) -> GuideEmbed:
     if not status["running"]:
-        return "## Nothing is running\nPick a world to start it.", GREY
+        return GuideEmbed("Nothing is running", "Pick a world to start it.", IDLE)
     if status["players"] is None:
-        players = "The server isn't answering yet."
+        players = "the server isn't answering yet"
     else:
-        who = f": {esc(', '.join(status['players']))}" if status["players"] else ""
-        players = f"{len(status['players'])}/{status['max_players']} players online{who}"
-    lines = [f"## {esc(status['world'])} is running", f"{TYPES[status['flavour']]} {status['version']}", players,
-             f"Join: `{status['address'] or 'ask the host'}` port `{status['port']}`"
-             + (", password needed" if status["password"] else "")]
-    return "\n".join(lines), GREEN
+        players = f"{len(status['players'])} of {status['max_players']}"
+        if status["players"]:
+            players += f" ({esc(', '.join(status['players']))})"
+    return GuideEmbed(f"{esc(status['world'])} is running", style=OK, fields={
+        "Address": f"`{status['address'] or 'ask the host'}`",
+        "Port": f"`{status['port']}`",
+        "Password": "needed" if status["password"] else "none",
+        "Players": players,
+        "Server": f"{TYPES[status['flavour']]} {status['version']}"})
 
 
 def world_line(world: dict) -> str:
@@ -126,7 +128,7 @@ def timestamp(iso: str) -> int:
 
 async def show_status(interaction) -> None:
     await interaction.response.defer(ephemeral=True)
-    await say(interaction, Card(*status_text(await interaction.client.manager.call("status"))))
+    await say(interaction, Card(status_embed(await interaction.client.manager.call("status"))))
 
 
 async def start_world(interaction, name: str, force: bool = False) -> None:
@@ -141,13 +143,11 @@ async def start_world(interaction, name: str, force: bool = False) -> None:
             if not is_owner(interaction):
                 raise ManagerError(f"{text} Wait until they've finished.")
             again = Do("Switch anyway", lambda i: start_world(i, name, force=True), discord.ButtonStyle.danger)
-            return await say(interaction, Card(text, AMBER, ui.ActionRow(again)))
-    note = "\nThe first start builds the world, so it takes longer." if not world["generated"] else ""
-    started = await work(interaction, f"### Starting {esc(world['name'])}…{note}", "start", name=name, force=force)
+            return await say(interaction, Card(GuideEmbed("People are playing", text, ASK), again))
+    note = "" if world["generated"] else "The first start builds the world, so it takes longer."
+    started = await work(interaction, f"Starting {esc(world['name'])}", note, "start", name=name, force=force)
     if started:
-        status = await manager.call("status")
-        text, colour = status_text(status)
-        await announce(interaction, text, colour)
+        await announce(interaction, status_embed(await manager.call("status")))
 
 
 async def stop_world(interaction, force: bool = False) -> None:
@@ -157,21 +157,21 @@ async def stop_world(interaction, force: bool = False) -> None:
         world = await interaction.client.manager.call("stop", force=force)
     except PlayersOnline as error:
         anyway = Do("Stop anyway", lambda i: stop_world(i, force=True), discord.ButtonStyle.danger)
-        return await say(interaction, Card(f"{esc(str(error))}\nStopping will disconnect them.", AMBER,
-                                           ui.ActionRow(anyway)))
+        text = f"{esc(str(error))}\nStopping will disconnect them."
+        return await say(interaction, Card(GuideEmbed("People are playing", text, ASK), anyway))
     await interaction.client.refresh_panel()
-    await announce(interaction, f"### Saved and stopped {esc(world['name'])}", GREY)
+    await announce(interaction, GuideEmbed(f"Stopped {esc(world['name'])}", "The world was saved first.", IDLE))
 
 
 async def pick_world(interaction) -> None:
     await interaction.response.defer(ephemeral=True)
     worlds = await interaction.client.manager.call("worlds")
     if not worlds:
-        return await say(interaction, Card("There are no worlds yet.", GREY, ui.ActionRow(new_world_button())))
-    text = "## Worlds\n" + "\n".join(world_line(w) for w in worlds[:25])
-    if len(worlds) > 25:
-        text += f"\n-# {len(worlds) - 25} older worlds aren't shown. Use /start and type the name."
-    await say(interaction, Card(text, GREY, ui.ActionRow(WorldMenu(worlds[:25]))))
+        empty = GuideEmbed("No worlds yet", "Create the first one.", IDLE)
+        return await say(interaction, Card(empty, new_world_button()))
+    text = "\n".join(world_line(w) for w in worlds[:25])
+    older = f"{len(worlds) - 25} older worlds aren't shown. Use /start and type the name." if len(worlds) > 25 else ""
+    await say(interaction, Card(GuideEmbed("Worlds", text, footer=older), WorldMenu(worlds[:25])))
 
 
 async def show_world(interaction, name: str) -> None:
@@ -181,31 +181,30 @@ async def show_world(interaction, name: str) -> None:
     await say(interaction, world_card(world))
 
 
-def world_card(world: dict, heading: str = "") -> Card:
+def world_card(world: dict, title: str = "", style: Style = INFO) -> Card:
     slug = world["slug"]
-    lines = [heading or f"## {esc(world['name'])}",
-             f"{TYPES[world['flavour']]}, {world['size']}, {world['difficulty']}",
-             "Password set" if world["password"] else "No password"]
+    fields = {"Server": TYPES[world["flavour"]], "Size": world["size"].title(),
+              "Difficulty": world["difficulty"].title(), "Password": "set" if world["password"] else "none"}
     buttons = [Do("Start", lambda i: start_world(i, slug), discord.ButtonStyle.success),
                Do("Password", lambda i: open_password(i, slug))]
     if world["flavour"] == "tmodloader":
-        lines.append(f"{len(world['mods'])} mods")
+        fields["Mods"] = str(len(world["mods"]))
         buttons.append(Do("Mods", lambda i: open_mods(i, slug)))
     buttons.append(Do("Back up", lambda i: back_up(i, slug)))
-    return Card("\n".join(lines), GREY, ui.ActionRow(*buttons))
+    return Card(GuideEmbed(title or esc(world["name"]), style=style, fields=fields), *buttons)
 
 
 async def back_up(interaction, name: str) -> None:
     await interaction.response.defer(ephemeral=True)
     made = await interaction.client.manager.call("backup", name=name)
-    await say(interaction, Card(f"Backed up as `{made}`.", GREEN))
+    await say(interaction, Card(GuideEmbed("Backed up", f"Saved as `{made}`.", OK)))
 
 
 async def list_mods(interaction, name: str) -> None:
     await interaction.response.defer(ephemeral=True)
     world = await interaction.client.manager.call("world", name=name)
     lines = [f"- <{WORKSHOP}{mod}>" for mod in world["mods"]] or ["No mods."]
-    await say(interaction, Card(f"## Mods in {esc(world['name'])}\n" + "\n".join(lines)))
+    await say(interaction, Card(GuideEmbed(f"Mods in {esc(world['name'])}", "\n".join(lines))))
 
 
 # Pop-ups have to open within three seconds, so these read the world first and quickly.
@@ -268,7 +267,7 @@ class NewWorldPopup(Popup, title="New world"):
         world = await interaction.client.manager.call(
             "create", name=self.name.value, flavour=self.flavour.value, size=self.size.value,
             difficulty=self.difficulty.value, seed=self.seed.value)
-        await say(interaction, world_card(world, f"## Created {esc(world['name'])}"))
+        await say(interaction, world_card(world, f"Created {esc(world['name'])}", OK))
 
 
 class PasswordPopup(Popup, title="World password"):
@@ -282,8 +281,8 @@ class PasswordPopup(Popup, title="World password"):
     async def on_submit(self, interaction):
         await interaction.response.defer(ephemeral=True)
         result = await interaction.client.manager.call("password", name=self.slug, password=self.password.value)
-        done = "Password saved." if self.password.value.strip() else "Password removed."
-        await say(interaction, Card(done + restart_note(result), GREEN))
+        done = "Password saved" if self.password.value.strip() else "Password removed"
+        await say(interaction, Card(GuideEmbed(done, restart_note(result), OK)))
 
 
 class ModsPopup(Popup, title="Mods"):
@@ -296,25 +295,26 @@ class ModsPopup(Popup, title="Mods"):
                                description="One per line. This replaces the whole list."))
 
     async def on_submit(self, interaction):
-        result = await work(interaction, "### Checking and downloading mods…", "mods",
+        result = await work(interaction, "Checking and downloading mods", "", "mods",
                             name=self.slug, ids=self.ids.value)
         if result is not None:
             lines = [f"- [{esc(name) or mod}](<{WORKSHOP}{mod}>)" for mod, name in result["mods"].items()]
-            text = f"### {len(lines)} mods set{restart_note(result)}\n" + "\n".join(lines)
-            await announce(interaction, text, GREEN)
+            text = "\n".join([restart_note(result), *lines]).strip()
+            await announce(interaction, GuideEmbed(f"{len(lines)} mods set", text, OK))
 
 
 def restart_note(result: dict) -> str:
-    return " This applies the next time the world starts." if result["restart_needed"] else ""
+    return "This applies the next time the world starts." if result["restart_needed"] else ""
 
 
 class Panel(Card):
     """The lasting control panel. Fixed custom IDs keep its buttons working after the bot restarts."""
 
-    def __init__(self, text: str = "Loading…", colour: int = GREY):
-        row = ui.ActionRow(
+    def __init__(self, embed: GuideEmbed | None = None):
+        super().__init__(
+            embed or GuideEmbed("Guide Cody"),
             Do("Worlds", pick_world, discord.ButtonStyle.success, custom_id="guidecody:worlds"),
             new_world_button(custom_id="guidecody:new"),
             Do("Stop", stop_world, discord.ButtonStyle.danger, custom_id="guidecody:stop"),
-            Do("Status", show_status, custom_id="guidecody:status"))
-        super().__init__(text, colour, row, timeout=None)
+            Do("Status", show_status, custom_id="guidecody:status"),
+            timeout=None)
