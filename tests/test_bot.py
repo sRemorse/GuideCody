@@ -296,7 +296,7 @@ async def test_status_embed_shows_how_to_join(bot, cody):
         assert part in who.text
 
 
-async def test_activity_shows_the_world_and_who_is_playing(bot, cody, monkeypatch):
+async def test_activity_shows_the_world_and_player_count(bot, cody, monkeypatch):
     shown = []
 
     async def change(activity):
@@ -309,9 +309,7 @@ async def test_activity_shows_the_world_and_who_is_playing(bot, cody, monkeypatc
     await run(bot, "start", world="home")
     cody.server("vanilla").online = ["Ryan", "Bea"]
     await bot.refresh()
-    assert shown == ["No server running", "Home: 0/8 players", "Home: 2/8 players (Ryan, Bea)"]
-    status = {"running": True, "world": "Home", "players": ["x" * 20] * 8, "max_players": 8}
-    assert len(ui.activity_text(status)) == 128
+    assert shown == ["No server running", "Home: 0/8 players", "Home: 2/8 players"]
 
 
 async def test_panel_is_posted_remembered_and_kept_current(bot, cody, monkeypatch):

@@ -118,15 +118,12 @@ def status_embed(status: dict) -> GuideEmbed:
 
 
 def activity_text(status: dict) -> str:
-    """The line under the bot's name. Discord shows it as it is and allows 128 characters."""
+    """The line under the bot's name. Everyone in the server sees it, so it leaves out who is playing."""
     if not status["running"]:
         return "No server running"
     if status["players"] is None:
         return f"{status['world']}: starting"
-    text = f"{status['world']}: {len(status['players'])}/{status['max_players']} players"
-    if status["players"]:
-        text += f" ({', '.join(status['players'])})"
-    return text if len(text) <= 128 else text[:127] + "…"
+    return f"{status['world']}: {len(status['players'])}/{status['max_players']} players"
 
 
 def world_line(world: dict) -> str:
