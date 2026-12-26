@@ -30,9 +30,16 @@ def memory() -> dict | None:
     try:
         lines = dict(line.split(":", 1) for line in (HOST / "meminfo").read_text().splitlines())
         total, free = (int(lines[name].split()[0]) * 1024 for name in ("MemTotal", "MemAvailable"))
-        return {"used": total - free, "total": total}
     except (OSError, ValueError, KeyError):
         return None
+    # A Proxmox container's meminfo has the right total, but answers "free" for whoever reads it,
+    # which is this small container. Its control group knows better. Ordinary machines have no such file.
+    try:
+        used = int((HOST / "cgroup/memory.current").read_text())
+        details = dict(line.split() for line in (HOST / "cgroup/memory.stat").read_text().splitlines())
+        return {"used": used - int(details["file"]), "total": total}
+    except (OSError, ValueError, KeyError):
+        return {"used": total - free, "total": total}
 
 
 def disk(folder: Path) -> dict:

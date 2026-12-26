@@ -50,6 +50,7 @@ services:
       # The machine's own CPU and memory figures, for guidecody health.
       - /proc/stat:/host/stat:ro
       - /proc/meminfo:/host/meminfo:ro
+      - /sys/fs/cgroup:/host/cgroup:ro
 
   # The same manager, waiting for the bot. Publishes no port and needs a shared token.
   service:

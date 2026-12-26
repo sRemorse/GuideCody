@@ -164,6 +164,12 @@ def test_health_figures(tmp_path, monkeypatch):
     assert health.cpu(0) is None and health.memory() is None  # Without the files from compose.yaml.
     (tmp_path / "stat").write_text("cpu  10 5 10 70 5 0 0 0 9 9\n")
     assert health.busy_and_total() == (25, 100)
+    (tmp_path / "meminfo").write_text("MemTotal: 6291456 kB\nMemFree: 1 kB\nMemAvailable: 6290628 kB\n")
+    assert health.memory() == {"used": 828 * 1024, "total": 6 * 1024 ** 3}
+    (tmp_path / "cgroup").mkdir()  # Only a Proxmox container has these, and there they are the ones to trust.
+    (tmp_path / "cgroup/memory.current").write_text("2000000000\n")
+    (tmp_path / "cgroup/memory.stat").write_text("anon 1100000000\nfile 800000000\n")
+    assert health.memory() == {"used": 1_200_000_000, "total": 6 * 1024 ** 3}
     stats = {"read": "2026-01-01T00:00:02.000000001Z", "preread": "2026-01-01T00:00:01.000000001Z",
              "cpu_stats": {"cpu_usage": {"total_usage": 2_500_000_000}},
              "precpu_stats": {"cpu_usage": {"total_usage": 1_000_000_000}},
