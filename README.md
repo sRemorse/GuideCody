@@ -17,7 +17,10 @@ sudo ./setup.sh
 ```
 
 The script installs Docker if it is missing, asks for the settings in `.env`, builds the containers and downloads both
-servers. Run it again after a `git pull`.
+servers.
+
+To update Guide Cody itself later, run `sudo guidecody upgrade`. It pulls the main branch, rebuilds, and restarts the bot.
+A game in progress keeps running. If the new version doesn't set up, the old one comes back.
 
 Friends connect straight to the game over TCP, which an ordinary web reverse proxy doesn't carry. Forward TCP port 7777
 on your router to this machine. If your domain is behind Cloudflare's proxy, give the game a DNS-only record.
@@ -62,6 +65,7 @@ The owner is whoever owns the Discord server, unless `DISCORD_OWNER_ID` says oth
 | `guidecody mods modded 2824688072 2824688266` | Replace a world's mods, by Workshop ID or link |
 | `guidecody backup my-world` / `backups` / `restore` | Back up, list backups, put one back |
 | `guidecody update vanilla` / `update tmodloader` | Update one server type; add a version to choose it |
+| `guidecody upgrade` | Update Guide Cody itself from GitHub |
 
 Starting, stopping and updating refuse to interrupt people who are playing unless you add `--force`.
 

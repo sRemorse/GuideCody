@@ -15,7 +15,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: pytest -q
-      - run: shellcheck setup.sh servers/run.sh
+      - run: shellcheck setup.sh upgrade.sh servers/run.sh
       - run: docker compose --profile servers --profile manager --profile bot build
       - name: Look for secrets
         run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 git --redact /repo

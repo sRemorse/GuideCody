@@ -60,7 +60,7 @@ say "Building"
 docker compose "${profiles[@]}" build
 
 if [[ -n "$(docker ps -q --filter name='^guide-cody-(vanilla|tmodloader)$')" ]]; then
-  echo "A game server is running, so its container was left alone. Stop it and run setup.sh again to update it."
+  echo "A game server is running, so its container was left alone. Stop it and run setup.sh again if you want that updated too."
 else
   docker compose --profile servers create
 fi
@@ -70,6 +70,7 @@ cat > /usr/local/bin/guidecody <<WRAPPER
 #!/usr/bin/env bash
 # Written by Guide Cody's setup.sh
 cd "$PWD" || exit 1
+[[ "\${1:-}" != upgrade ]] || exec ./upgrade.sh
 tty=(-T); [[ -t 0 && -t 1 ]] && tty=()
 exec docker compose --progress quiet run --rm "\${tty[@]}" manager "\$@"
 WRAPPER
