@@ -47,6 +47,9 @@ services:
     volumes:
       - "${DATA_DIR:-./data}:/data"
       - /var/run/docker.sock:/var/run/docker.sock
+      # The machine's own CPU and memory figures, for guidecody health.
+      - /proc/stat:/host/stat:ro
+      - /proc/meminfo:/host/meminfo:ro
 
   # The same manager, waiting for the bot. Publishes no port and needs a shared token.
   service:

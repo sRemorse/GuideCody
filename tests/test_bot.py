@@ -233,6 +233,23 @@ async def test_updates_and_restores_are_owner_only(bot):
     assert "next start" in who.text
 
 
+async def test_health_shows_the_machine_and_warns_when_it_is_full(bot, cody, monkeypatch, tmp_path):
+    (tmp_path / "stat").write_text("cpu  10 0 10 80 0 0 0 0 0 0\ncpu0 1 2 3\n")
+    (tmp_path / "meminfo").write_text("MemTotal: 6291456 kB\nMemFree: 1 kB\nMemAvailable: 4194304 kB\n")
+    monkeypatch.setattr("guidecody.health.HOST", tmp_path)
+    monkeypatch.setattr("guidecody.health.cpu", lambda: 25.0)
+    monkeypatch.setattr("guidecody.health.disk", lambda folder: {"free": 45 * 1024 ** 3, "total": 60 * 1024 ** 3})
+    assert "Game server: Not running" in (await run(bot, "health")).text
+    await new_world(bot, "Home")
+    await run(bot, "start", world="home")
+    who = await run(bot, "health")
+    for part in ("CPU: 25%", "Memory: 2.0 GB of 6.0 GB", "Disk: 45.0 GB free of 60.0 GB", "12% CPU\n1.5 GB memory",
+                 "looks fine"):
+        assert part in who.text
+    monkeypatch.setattr("guidecody.health.disk", lambda folder: {"free": 1024 ** 3, "total": 60 * 1024 ** 3})
+    assert "Disk space is running low" in (await run(bot, "health")).text
+
+
 async def test_storage_key_is_private_and_owner_only(bot, cody):
     await new_world(bot, "Home")
     await run(bot, "start", world="home")
@@ -286,7 +303,8 @@ async def test_service_needs_the_token_and_hides_private_methods(bot):
 
 async def test_commands_and_panel_are_valid_for_discord(bot):
     names = {c.name for c in bot.tree.get_commands()}
-    assert names == {"panel", "status", "start", "stop", "password", "backup", "restore", "update", "world", "mods"}
+    assert names == {"panel", "status", "health", "start", "stop", "password", "backup", "restore", "update",
+                     "world", "mods"}
     for command in bot.tree.get_commands():
         command.to_dict(bot.tree)
     assert ui.Panel().is_persistent()

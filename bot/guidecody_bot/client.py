@@ -152,6 +152,11 @@ def add_commands(tree: Tree) -> None:
     async def status(interaction: discord.Interaction):
         await ui.show_status(interaction)
 
+    @tree.command(description="See CPU, memory and disk space on the machine")
+    async def health(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        await ui.say(interaction, ui.Card(ui.health_embed(await interaction.client.manager.call("health"))))
+
     @tree.command(description="Start a world")
     @pick
     async def start(interaction: discord.Interaction, world: str):

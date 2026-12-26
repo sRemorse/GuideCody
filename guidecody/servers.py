@@ -8,6 +8,7 @@ import docker
 import docker.errors
 
 from guidecody import GuideCodyError
+from guidecody.health import container_usage
 
 
 class Server:
@@ -42,6 +43,10 @@ class Server:
                 continue
             lines.append(re.sub(r"^(: )+", "", text.rstrip()))
         return lines
+
+    def usage(self) -> dict:
+        cores = self.container.client.info()["NCPU"]
+        return container_usage(self.container.stats(stream=False), cores)
 
     def started_at(self) -> datetime:
         self.container.reload()

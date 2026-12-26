@@ -27,6 +27,9 @@ class FakeServer:
     def players(self):
         return self.online
 
+    def usage(self):
+        return {"cpu": 12.4, "memory": 1.5 * 1024 ** 3}
+
     def started_at(self):
         return datetime(2026, 1, 1, tzinfo=UTC)
 

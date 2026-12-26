@@ -29,6 +29,9 @@ class Methods:
     def status(self):
         return self._cody.status()
 
+    def health(self):
+        return self._cody.health()
+
     def storage_key(self):
         return self._cody.storage_key()
 

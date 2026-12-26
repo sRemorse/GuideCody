@@ -22,6 +22,7 @@ def build_parser() -> argparse.ArgumentParser:
         return command
 
     add("status", "show what is running")
+    add("health", "show CPU, memory and disk use")
     add("worlds", "list saved worlds")
     create = add("create", "create a world; it is generated at its first start", world=True)
     create.add_argument("--type", choices=FLAVOURS, default="vanilla", dest="flavour")
@@ -51,6 +52,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def readable(size: float) -> str:
+    return f"{size / 1024 ** 3:.1f} GB" if size >= 1024 ** 3 else f"{size / 1024 ** 2:.0f} MB"
+
+
 def read_password() -> str:
     if not sys.stdin.isatty():
         return sys.stdin.readline().rstrip("\n")
@@ -75,6 +80,16 @@ def run(args: argparse.Namespace, cody: GuideCody) -> None:
                 print(f"{len(s['players'])}/{s['max_players']} players online{who}")
             print(f"Join: {s['address'] or 'this machine'} port {s['port']}"
                   + (", password needed" if s["password"] else ", no password"))
+        case "health":
+            h = cody.health()
+            if h["cpu"] is not None:
+                print(f"CPU: {h['cpu']:.0f}%")
+            if h["memory"]:
+                print(f"Memory: {readable(h['memory']['used'])} of {readable(h['memory']['total'])} used")
+            print(f"Disk: {readable(h['disk']['free'])} free of {readable(h['disk']['total'])}")
+            print(f"Worlds: {readable(h['worlds'])}, backups: {readable(h['backups'])}")
+            if h["server"]:
+                print(f"Game server: {h['server']['cpu']:.0f}% CPU, {readable(h['server']['memory'])} memory")
         case "worlds":
             for w in cody.store.all():
                 print(f"{w.slug:28} {w.flavour:11} {w.size:7} {w.difficulty:8} last played {w.last_played or 'never'}")

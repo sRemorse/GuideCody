@@ -43,6 +43,7 @@ panel. These commands do the same things:
 | Command | What it does |
 | --- | --- |
 | `/status` | What is running, who is online and how to join |
+| `/health` | CPU, memory, disk space, and the size of the worlds and backups |
 | `/start`, `/stop` | Start a saved world, or save and stop. Stopping asks first if people are playing |
 | `/world create`, `/world list` | Create a world in a pop-up, or browse saved ones |
 | `/world import` | Upload a world made in singleplayer |
@@ -59,6 +60,7 @@ The owner is whoever owns the Discord server, unless `DISCORD_OWNER_ID` says oth
 | Command | What it does |
 | --- | --- |
 | `guidecody status` | What is running, who is online and how to join |
+| `guidecody health` | CPU, memory and disk space |
 | `guidecody worlds` | Every saved world |
 | `guidecody create "My World" --size medium --difficulty expert` | New vanilla world |
 | `guidecody create "Modded" --type tmodloader` | New tModLoader world |

@@ -8,7 +8,7 @@ import time
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
-from guidecody import GuideCodyError, PlayersOnline
+from guidecody import GuideCodyError, PlayersOnline, health
 from guidecody.imports import read_files
 from guidecody.mods import Mods, look_up, parse_ids
 from guidecody.runtimes import Runtimes, display_version, normalise_version
@@ -80,6 +80,12 @@ class GuideCody:
                 "started_at": int(server.started_at().timestamp()), "max_players": world.max_players,
                 "address": self.settings.address,
                 "port": self.settings.port, "password": bool(world.password)}
+
+    def health(self) -> dict:
+        active = self.active()
+        return {"cpu": health.cpu(), "memory": health.memory(), "disk": health.disk(self.settings.data),
+                "worlds": health.size(self.settings.worlds), "backups": health.size(self.settings.backups),
+                "server": active[0].usage() if active else None}
 
     def storage_key(self) -> str:
         """Magic Storage prints this once per server run, when someone first types /msreqop in the game."""

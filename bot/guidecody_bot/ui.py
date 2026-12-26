@@ -125,6 +125,26 @@ def status_embed(status: dict) -> GuideEmbed:
                            value=esc(", ".join(online)) or "Nobody online", inline=False)
 
 
+def size(number: float) -> str:
+    return f"{number / 1024 ** 3:.1f} GB" if number >= 1024 ** 3 else f"{number / 1024 ** 2:.0f} MB"
+
+
+def health_embed(health: dict) -> GuideEmbed:
+    cpu, memory, disk, server = (health[key] for key in ("cpu", "memory", "disk", "server"))
+    problems = []
+    if memory and memory["used"] > 0.9 * memory["total"]:
+        problems.append("Memory is nearly full, so the game may slow down or crash.")
+    if disk["free"] < max(2 * 1024 ** 3, 0.05 * disk["total"]):
+        problems.append("Disk space is running low. Worlds and backups can't be saved once it is full.")
+    return GuideEmbed("Machine health", "\n".join(problems) or "Everything looks fine.", ASK if problems else OK, {
+        "CPU": "Unknown" if cpu is None else f"{cpu:.0f}%",
+        "Memory": f"{size(memory['used'])} of {size(memory['total'])}" if memory else "Unknown",
+        "Disk": f"{size(disk['free'])} free of {size(disk['total'])}",
+        "Game server": f"{server['cpu']:.0f}% CPU\n{size(server['memory'])} memory" if server else "Not running",
+        "Worlds": size(health["worlds"]),
+        "Backups": size(health["backups"])})
+
+
 def activity_text(status: dict) -> str:
     """The line under the bot's name. Everyone in the server sees it, so it leaves out who is playing."""
     if not status["running"]:

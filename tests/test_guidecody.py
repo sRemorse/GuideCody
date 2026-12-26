@@ -6,7 +6,7 @@ import zlib
 
 import pytest
 
-from guidecody import GuideCodyError
+from guidecody import GuideCodyError, health
 from guidecody.cli import main
 from guidecody.core import server_config
 from guidecody.mods import parse_ids, read_tmod
@@ -157,6 +157,18 @@ def test_automatic_backups_need_players_and_time_and_keep_their_own_count(cody, 
     pass_time()
     cody.stop(force=True)
     assert cody.backup_if_due() == ""
+
+
+def test_health_figures(tmp_path, monkeypatch):
+    monkeypatch.setattr(health, "HOST", tmp_path)
+    assert health.cpu(0) is None and health.memory() is None  # Without the files from compose.yaml.
+    (tmp_path / "stat").write_text("cpu  10 5 10 70 5 0 0 0 9 9\n")
+    assert health.busy_and_total() == (25, 100)
+    stats = {"read": "2026-01-01T00:00:02.000000001Z", "preread": "2026-01-01T00:00:01.000000001Z",
+             "cpu_stats": {"cpu_usage": {"total_usage": 2_500_000_000}},
+             "precpu_stats": {"cpu_usage": {"total_usage": 1_000_000_000}},
+             "memory_stats": {"usage": 1000, "stats": {"inactive_file": 400}}}
+    assert health.container_usage(stats, 3) == {"cpu": 50, "memory": 600}
 
 
 def test_a_second_change_is_refused(cody):
