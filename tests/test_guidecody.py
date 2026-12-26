@@ -187,24 +187,20 @@ def test_status_tells_a_restart_by_docker_from_our_own(cody):
     assert cody.status()["unplanned"] is False
 
 
-def test_mods_only_update_when_asked(cody, monkeypatch):
+def test_start_updates_mods_and_says_which(cody, monkeypatch):
     monkeypatch.setattr("guidecody.mods.look_up", lambda ids: dict.fromkeys(ids, ""))
     monkeypatch.setattr(cody, "_check_mods_loaded", lambda world: None)
     install_mod(cody, "1000001", "One", [])
     cody.create("Modded", "tmodloader")
 
-    def newer(ids):
-        if ids:
-            install_mod(cody, "1000001", "One", [], version="2.0")
-    monkeypatch.setattr(cody.mods, "download", newer)
+    monkeypatch.setattr(cody.mods, "download", lambda ids: None)
     cody.set_mods("modded", "1000001")
     assert cody.start("modded").mod_updates == {}
-    assert cody.update_mods("modded") is True
     cody.stop()
+    monkeypatch.setattr(cody.mods, "download", lambda ids: install_mod(cody, "1000001", "One", [], version="2.0"))
     assert cody.start("modded").mod_updates == {"One": ["1.0", "2.0"]}
     cody.stop()
-    world = cody.start("modded")
-    assert world.mod_updates == {} and not world.update_mods
+    assert cody.start("modded").mod_updates == {}
 
 
 def test_health_figures(tmp_path, monkeypatch):

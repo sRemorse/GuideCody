@@ -259,7 +259,7 @@ async def set_news(interaction, on: bool) -> None:
     await interaction.response.defer(ephemeral=True)
     if on:
         # Posting right away shows whether the bot is allowed to write here.
-        welcome = GuideEmbed("Server news", "Crashes and finished mod updates will show up here.")
+        welcome = GuideEmbed("Server news", "Crashes and mod updates will show up here.")
         try:
             await interaction.channel.send(embed=welcome)
         except discord.Forbidden:
@@ -300,16 +300,6 @@ async def copy_mods(interaction, name: str) -> None:
     menu = Menu("Copy from", options, lambda i, chosen: change_mods(i, target["slug"], mods[chosen]))
     ask = GuideEmbed(f"Copy mods to {esc(target['name'])}", "This replaces its whole list.")
     await say(interaction, Card(ask, menu))
-
-
-async def update_mods(interaction, name: str) -> None:
-    await interaction.response.defer(ephemeral=True)
-    world = await interaction.client.manager.call("world", name=name)
-    running = (await interaction.client.manager.call("update_mods", name=name))["restart_needed"]
-    text = "Stop and start the world when everyone is ready." if running else "Start the world to do it now."
-    buttons = [] if running else [Do("Start", lambda i: start_world(i, world["slug"]), discord.ButtonStyle.success)]
-    title = f"{esc(world['name'])} updates its mods at the next start"
-    await say(interaction, Card(GuideEmbed(title, text, OK), *buttons))
 
 
 async def list_mods(interaction, name: str) -> None:

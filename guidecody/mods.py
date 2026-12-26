@@ -155,9 +155,6 @@ class Mods:
                 f"Steam couldn't download: {', '.join(missing)}. {' '.join(reasons[-2:])}".strip())
         give_to_server(self.settings, self.settings.workshop)
 
-    def download_missing(self, ids: list[str]) -> None:
-        self.download([mod_id for mod_id in ids if self.newest_file(mod_id) is None])
-
     def names(self, ids: list[str]) -> list[str]:
         """Internal names, which is what tModLoader's settings and logs use."""
         return [read_tmod(self.newest_file(mod_id))[0] for mod_id in ids]
@@ -187,7 +184,7 @@ class Mods:
             raise GuideCodyError(f"{world.name} is a vanilla world, so it can't have mods.")
         ids = parse_ids(text)
         names = look_up(ids)
-        self.download_missing(ids)
+        self.download(ids)
         self.enable(world, ids)
         world.mods = ids
         self.store.save(world)

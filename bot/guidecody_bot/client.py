@@ -205,7 +205,7 @@ def add_commands(tree: Tree) -> None:
     async def backup(interaction: discord.Interaction, world: str):
         await ui.back_up(interaction, world)
 
-    @tree.command(description="Post crashes and finished mod updates in this channel (owner only)")
+    @tree.command(description="Post crashes and mod updates in this channel (owner only)")
     @app_commands.describe(on="False stops the posts")
     @owner_only
     async def news(interaction: discord.Interaction, on: bool = True):
@@ -261,11 +261,6 @@ def add_commands(tree: Tree) -> None:
     @pick
     async def mods_copy(interaction: discord.Interaction, world: str):
         await ui.copy_mods(interaction, world)
-
-    @mods_group.command(name="update", description="Get newer versions of a world's mods at its next start")
-    @pick
-    async def mods_update(interaction: discord.Interaction, world: str):
-        await ui.update_mods(interaction, world)
 
     @mods_group.command(name="list", description="See a world's mods, with links to install them")
     @pick

@@ -136,16 +136,6 @@ class GuideCody:
             names = self.mods.set(world, text)
             return names, self.is_active(world)
 
-    def update_mods(self, name: str) -> bool:
-        """Get newer mods at the next start. Returns whether the world is running, so it needs a restart."""
-        with self.lock():
-            world = self.store.get(name)
-            if not world.mods:
-                raise GuideCodyError(f"{world.name} has no mods.")
-            world.update_mods = True
-            self.store.save(world)
-            return self.is_active(world)
-
     def compare_mods(self, name: str, text: str) -> dict:
         """What a new list would change, with names, without changing anything."""
         world = self.store.get(name)
@@ -271,12 +261,9 @@ class GuideCody:
 
     def _start(self, world: World) -> World:
         if world.mods:
-            # Only updated on request. tModLoader gives people who join the versions the server has.
+            # Always the newest. tModLoader offers people who join the versions the server has.
             before = self.mods.versions(world.mods)
-            if world.update_mods:
-                self.mods.download(world.mods)
-            else:
-                self.mods.download_missing(world.mods)
+            self.mods.download(world.mods)
             self.mods.enable(world, world.mods)
             world.mod_updates = {mod: [before[mod], version] for mod, version in self.mods.versions(world.mods).items()
                                  if before.get(mod, version) != version}
@@ -291,7 +278,7 @@ class GuideCody:
                 self.store.restore(world.slug, backup.name)
             self._launch(world)
         self.runtimes.mark_proven(world.flavour)
-        world.generated, world.update_mods = True, False
+        world.generated = True
         world.last_played = now()
         self.store.save(world)
         # Docker relaunches from this file after a reboot, which must never generate a new world.
@@ -312,7 +299,7 @@ class GuideCody:
         absent = sorted(set(self.mods.names(world.mods)) - (loaded & set(enabled)))
         if absent:
             raise GuideCodyError(f"tModLoader couldn't load: {', '.join(absent)}. "
-                                 "They may not support this tModLoader version. Updating the mods may help.")
+                                 "They may not support this tModLoader version.")
 
     def _launch(self, world: World) -> None:
         world_file = self.store.world_file(world)

@@ -50,11 +50,10 @@ panel. These commands do the same things:
 | `/world import` | Upload a world made in singleplayer |
 | `/password` | Set or clear a world's password in a private pop-up |
 | `/mods set`, `/mods list` | Choose a tModLoader world's mods by Workshop ID or link, or list them |
-| `/mods update` | Get newer versions of a world's mods at its next start |
 | `/mods copy` | Use the same mods as another world |
 | `/mods storage-key` | Magic Storage's admin key, after typing `/msreqop` in the game. Owner only |
 | `/backup` | Back up a world |
-| `/news` | Post crashes and finished mod updates in this channel. Owner only |
+| `/news` | Post crashes and mod updates in this channel. Owner only |
 | `/restore`, `/update` | Put a backup back, also of a deleted world, or update one server type. Owner only |
 
 The owner is whoever owns the Discord server, unless `DISCORD_OWNER_ID` says otherwise. The owner needs the role too.
@@ -74,7 +73,6 @@ The owner is whoever owns the Discord server, unless `DISCORD_OWNER_ID` says oth
 | `guidecody password my-world` | Set or clear the password |
 | `guidecody mods modded 2824688072 2824688266` | Replace a world's mods, by Workshop ID or link |
 | `guidecody storage-key` | Magic Storage's admin key, after typing `/msreqop` in the game |
-| `guidecody mods modded --update` | Get newer versions of its mods at the next start |
 | `guidecody backup my-world` / `backups` / `restore` | Back up, list backups, put one back |
 | `guidecody delete my-world` | Delete a world. `restore` can bring it back from its last backup |
 | `guidecody update vanilla` / `update tmodloader` | Update one server type; add a version to choose it |
@@ -95,7 +93,7 @@ Starting, stopping and updating refuse to interrupt people who are playing unles
 - **Failed updates undo themselves.** If a new version can't start a world, the last working version and the world's
   backup both come back.
 - **Mods that don't load stop the start.** tModLoader would otherwise carry on without them.
-- **Mods only update when you ask.** People who join with other versions are offered the server's by tModLoader.
+- **Mods update at every start.** People who join with other versions are offered the server's by tModLoader.
 - **Mods can change later, with care.** A removed mod's items and blocks turn into placeholders, and a newly added mod
   usually won't put its ores or structures into land that already exists. The bot warns before changing an existing world.
 - **Everything comes back after a reboot.** That includes the bot and whichever world was running.

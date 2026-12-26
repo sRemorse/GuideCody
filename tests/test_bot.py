@@ -294,6 +294,27 @@ async def test_news_is_posted_where_the_owner_asked(bot, cody, monkeypatch):
     assert len(posts) == 2
 
 
+async def test_a_start_posts_mod_updates_only_when_there_are_some(bot, cody, monkeypatch):
+    posts = []
+
+    async def send(embed):
+        posts.append(embed)
+    monkeypatch.setattr(bot, "get_partial_messageable", lambda channel: SimpleNamespace(send=send))
+    monkeypatch.setattr("guidecody.mods.look_up", lambda ids: dict.fromkeys(ids, ""))
+    monkeypatch.setattr(cody, "_check_mods_loaded", lambda world: None)
+    monkeypatch.setattr(cody.mods, "download", lambda ids: None)
+    install_mod(cody, "1000001", "One", [])
+    await new_world(bot, "Modded", "tmodloader")
+    cody.set_mods("modded", "1000001")
+    await run(bot, "news", Recorder(bot, user_id=OWNER))
+    await run(bot, "start", world="modded")
+    cody.stop()
+    assert posts == []
+    monkeypatch.setattr(cody.mods, "download", lambda ids: install_mod(cody, "1000001", "One", [], version="2.0"))
+    await run(bot, "start", world="modded")
+    assert [p.title for p in posts] == ["🌳 Mods updated on Modded"] and "One: 1.0 to 2.0" in posts[0].description
+
+
 async def test_copying_mods_from_another_world(bot, cody, monkeypatch):
     for place in ("mods", "core"):
         monkeypatch.setattr(f"guidecody.{place}.look_up", lambda ids: {i: f"Mod {i}" for i in ids})

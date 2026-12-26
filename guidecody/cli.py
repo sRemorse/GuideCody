@@ -37,7 +37,6 @@ def build_parser() -> argparse.ArgumentParser:
     mods = add("mods", "show a world's mods, or replace the list", world=True)
     mods.add_argument("ids", nargs="*", help="Steam Workshop IDs or links")
     mods.add_argument("--clear", action="store_true", help="remove every mod")
-    mods.add_argument("--update", action="store_true", help="get newer versions at the next start")
     add("storage-key", "show Magic Storage's admin key, after typing /msreqop in the game")
     add("backup", "back up a world now", world=True)
     add("backups", "list a world's backups", world=True)
@@ -116,11 +115,6 @@ def run(args: argparse.Namespace, cody: GuideCody) -> None:
         case "password":
             restart = cody.set_password(args.world, read_password())
             print("Password saved." + (" It applies after a restart." if restart else ""))
-        case "mods" if args.update:
-            running = cody.update_mods(args.world)
-            print("The mods update at the next start.")
-            if running:
-                print("Stop and start the world when everyone is ready.")
         case "mods":
             if args.ids or args.clear:
                 if cody.store.get(args.world).last_played:

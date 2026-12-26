@@ -49,8 +49,6 @@ class World:
     password: str = ""
     max_players: int = 8
     mods: list[str] = field(default_factory=list)
-    # Set when someone asks for newer mods, and done at the next start.
-    update_mods: bool = False
     # What the last start updated: the mod's internal name, then its old and new version.
     mod_updates: dict[str, list[str]] = field(default_factory=dict)
     created_at: str = ""

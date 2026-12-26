@@ -65,9 +65,6 @@ class Methods:
         names, restart = self._cody.set_mods(name, ids)
         return {"mods": names, "restart_needed": restart}
 
-    def update_mods(self, name: str):
-        return {"restart_needed": self._cody.update_mods(name)}
-
     def compare_mods(self, name: str, ids: str):
         return self._cody.compare_mods(name, ids)
 
