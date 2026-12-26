@@ -9,8 +9,9 @@ from guidecody.worlds import DIFFICULTIES, FLAVOURS, SIZES
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="guidecody", description="Run one Terraria server at a time.")
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser = argparse.ArgumentParser(prog="guidecody", description="Run one Terraria server at a time.",
+                                     epilog="For one command's options: guidecody COMMAND --help")
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND", title="commands")
 
     def add(name, text, world=False, force=False):
         command = commands.add_parser(name, help=text)
@@ -41,7 +42,9 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument("flavour", choices=FLAVOURS)
     update.add_argument("version", nargs="?", default="")
     update.add_argument("--if-missing", action="store_true", help="do nothing if one is installed")
-    add("serve", "answer the Discord bot; compose runs this")
+    add("upgrade", "update Guide Cody itself from GitHub")  # Handled by the wrapper that setup.sh installs.
+    add("help", "show this list")
+    commands.add_parser("serve")  # Run by compose for the Discord bot, so it isn't listed.
     return parser
 
 
@@ -98,6 +101,8 @@ def run(args: argparse.Namespace, cody: GuideCody) -> None:
                 print(path.name.removesuffix(".tar.gz"))
         case "restore":
             print(f"Restored {cody.restore(args.world, args.backup)}")
+        case "upgrade":
+            raise GuideCodyError("Run this on the machine itself, not in the container: guidecody upgrade")
         case "serve":
             serve(cody)
         case "update":
@@ -108,7 +113,11 @@ def run(args: argparse.Namespace, cody: GuideCody) -> None:
 
 
 def main() -> int:
-    args = build_parser().parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
+    if args.command in (None, "help"):
+        parser.print_help()
+        return 0
     try:
         run(args, GuideCody())
     except PlayersOnline as error:

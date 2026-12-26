@@ -5,6 +5,7 @@ import zlib
 import pytest
 
 from guidecody import GuideCodyError
+from guidecody.cli import main
 from guidecody.core import server_config
 from guidecody.mods import parse_ids, read_tmod
 from guidecody.runtimes import display_version, newest_vanilla, normalise_version
@@ -179,3 +180,14 @@ def test_a_mod_that_does_not_load_stops_the_start(cody, monkeypatch):
     assert not cody.server("tmodloader").up
     log.write_text("[tML]: Adding Content: BigMod (Big Mod) v1.0")
     assert cody.start("modded").generated
+
+
+@pytest.mark.parametrize("arguments", [[], ["help"], ["--help"]])
+def test_help_lists_every_command(arguments, monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["guidecody", *arguments])
+    try:
+        assert main() == 0
+    except SystemExit as stop:
+        assert stop.code == 0
+    shown = capsys.readouterr().out
+    assert "upgrade" in shown and "start a world" in shown and "serve" not in shown
