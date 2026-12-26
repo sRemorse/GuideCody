@@ -74,8 +74,8 @@ def read_int(stream) -> int:
     return struct.unpack("<i", stream.read(4))[0]
 
 
-def read_tmod(path: Path) -> tuple[str, list[str]]:
-    """The mod's internal name and the names of the mods it can't run without."""
+def read_tmod(path: Path) -> tuple[str, str, list[str]]:
+    """The mod's internal name, its version, and the names of the mods it can't run without."""
     try:
         with path.open("rb") as f:
             if f.read(4) != b"TMOD":
@@ -83,7 +83,7 @@ def read_tmod(path: Path) -> tuple[str, list[str]]:
             read_string(f)  # tModLoader version
             f.read(20 + 256 + 4)  # hash, signature, data length
             name = read_string(f)
-            read_string(f)  # mod version
+            version = read_string(f)
             offset, info = 0, None
             for _ in range(read_int(f)):
                 entry, length, stored = read_string(f), read_int(f), read_int(f)
@@ -91,12 +91,12 @@ def read_tmod(path: Path) -> tuple[str, list[str]]:
                     info = (offset, length, stored)
                 offset += stored
             if info is None:
-                return name, []
+                return name, version, []
             f.seek(info[0], io.SEEK_CUR)
             data = f.read(info[2])
             if info[1] != info[2]:
                 data = zlib.decompress(data, -15)
-        return name, references(io.BytesIO(data))
+        return name, version, references(io.BytesIO(data))
     except (OSError, ValueError, IndexError, struct.error, zlib.error) as error:
         raise GuideCodyError(f"Couldn't read the mod file {path.name}: {error}") from error
 
@@ -155,15 +155,23 @@ class Mods:
                 f"Steam couldn't download: {', '.join(missing)}. {' '.join(reasons[-2:])}".strip())
         give_to_server(self.settings, self.settings.workshop)
 
+    def download_missing(self, ids: list[str]) -> None:
+        self.download([mod_id for mod_id in ids if self.newest_file(mod_id) is None])
+
     def names(self, ids: list[str]) -> list[str]:
         """Internal names, which is what tModLoader's settings and logs use."""
         return [read_tmod(self.newest_file(mod_id))[0] for mod_id in ids]
+
+    def versions(self, ids: list[str]) -> dict[str, str]:
+        """By internal name, for the mods that are on disk."""
+        files = [file for file in map(self.newest_file, ids) if file]
+        return {name: version for name, version, _ in map(read_tmod, files)}
 
     def enable(self, world: World, ids: list[str]) -> None:
         """Write the world's enabled list, or explain which required mods are absent."""
         found = {}
         for mod_id in ids:
-            name, needs = read_tmod(self.newest_file(mod_id))
+            name, _, needs = read_tmod(self.newest_file(mod_id))
             found[name] = needs
         absent = {need: mod for mod, needs in found.items() for need in needs if need not in found}
         if absent:
@@ -179,7 +187,7 @@ class Mods:
             raise GuideCodyError(f"{world.name} is a vanilla world, so it can't have mods.")
         ids = parse_ids(text)
         names = look_up(ids)
-        self.download(ids)
+        self.download_missing(ids)
         self.enable(world, ids)
         world.mods = ids
         self.store.save(world)

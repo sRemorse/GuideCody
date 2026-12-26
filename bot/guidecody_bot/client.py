@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ from guidecody_bot import ui
 from guidecody_bot.access import check, is_owner
 from guidecody_bot.embeds import FAILED, OK, GuideEmbed, esc
 from guidecody_bot.manager import Manager, ManagerError
+from guidecody_bot.news import News
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +45,8 @@ class GuideCodyBot(discord.Client):
         self.tree = Tree(self)
         self._shown: GuideEmbed | None = None
         self._activity: str | None = None
+        self.news = News(config.state / "news.json")
+        self._refreshing = asyncio.Lock()
         add_commands(self.tree)
 
     async def setup_hook(self):
@@ -79,15 +83,33 @@ class GuideCodyBot(discord.Client):
         self._shown = None
 
     async def refresh(self) -> None:
-        """Update the bot's activity and its panel. Never lets a problem reach the caller."""
+        """Update the bot's activity and panel, and post any news. Never lets a problem reach the caller."""
+        async with self._refreshing:  # In order, or an older status could look like news.
+            await self._refresh()
+
+    async def _refresh(self) -> None:
+        news = []
         try:
             status = await self.manager.call("status")
             panel, activity = ui.panel(status), ui.activity_text(status)
+            news = self.news.compare(status)
         except ManagerError as error:
             panel = ui.Panel(GuideEmbed("Guide Cody has a problem", esc(str(error)), FAILED))
             activity = "Not available"
         await self.show_activity(activity)
         await self.show_panel(panel)
+        for embed in news:
+            await self.post_news(embed)
+
+    async def post_news(self, embed: GuideEmbed) -> bool:
+        if not self.news.seen.channel:
+            return False
+        try:
+            await self.get_partial_messageable(self.news.seen.channel).send(embed=embed)
+            return True
+        except discord.HTTPException:
+            log.warning("Couldn't post news", exc_info=True)
+            return False
 
     async def show_activity(self, text: str) -> None:
         if text == self._activity or not self.is_ready():
@@ -128,6 +150,13 @@ async def world_names(interaction, current: str):
     worlds = await interaction.client.manager.call("worlds")
     return [app_commands.Choice(name=f"{w['name']} ({ui.TYPES[w['flavour']]})", value=w["slug"])
             for w in worlds if current.lower() in w["name"].lower()][:25]
+
+
+async def restorable_names(interaction, current: str):
+    if not await check(interaction):
+        return []
+    names = await interaction.client.manager.call("restorable")
+    return [app_commands.Choice(name=n, value=n) for n in names if current.lower() in n][:25]
 
 
 async def backup_names(interaction, current: str):
@@ -176,8 +205,14 @@ def add_commands(tree: Tree) -> None:
     async def backup(interaction: discord.Interaction, world: str):
         await ui.back_up(interaction, world)
 
-    @tree.command(description="Put a backup back (owner only)")
-    @app_commands.autocomplete(world=world_names, backup=backup_names)
+    @tree.command(description="Post crashes and finished mod updates in this channel (owner only)")
+    @app_commands.describe(on="False stops the posts")
+    @owner_only
+    async def news(interaction: discord.Interaction, on: bool = True):
+        await ui.set_news(interaction, on)
+
+    @tree.command(description="Put a backup back, also of a deleted world (owner only)")
+    @app_commands.autocomplete(world=restorable_names, backup=backup_names)
     @app_commands.describe(backup="The newest one if you leave this out")
     @owner_only
     async def restore(interaction: discord.Interaction, world: str, backup: str = ""):
@@ -210,10 +245,27 @@ def add_commands(tree: Tree) -> None:
     async def world_list(interaction: discord.Interaction):
         await ui.pick_world(interaction)
 
+    @world_group.command(name="delete", description="Delete a world, keeping a last backup (owner only)")
+    @pick
+    @owner_only
+    async def world_delete(interaction: discord.Interaction, world: str):
+        await ui.ask_to_delete(interaction, world)
+
     @mods_group.command(name="set", description="Choose a world's mods by Steam Workshop ID")
     @pick
     async def mods_set(interaction: discord.Interaction, world: str):
         await ui.open_mods(interaction, world)
+
+    @mods_group.command(name="copy", description="Use the same mods as another world")
+    @app_commands.describe(world="The world to change. You pick the one to copy from next")
+    @pick
+    async def mods_copy(interaction: discord.Interaction, world: str):
+        await ui.copy_mods(interaction, world)
+
+    @mods_group.command(name="update", description="Get newer versions of a world's mods at its next start")
+    @pick
+    async def mods_update(interaction: discord.Interaction, world: str):
+        await ui.update_mods(interaction, world)
 
     @mods_group.command(name="list", description="See a world's mods, with links to install them")
     @pick

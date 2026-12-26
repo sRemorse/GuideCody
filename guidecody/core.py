@@ -14,7 +14,7 @@ from guidecody.mods import Mods, look_up, parse_ids
 from guidecody.runtimes import Runtimes, display_version, normalise_version
 from guidecody.servers import Server, connect
 from guidecody.settings import Settings, give_to_server
-from guidecody.worlds import DIFFICULTIES, FLAVOURS, SIZES, World, WorldStore, clean_line, now
+from guidecody.worlds import DIFFICULTIES, FLAVOURS, SIZES, World, WorldStore, clean_line, now, slug_of
 
 
 def server_config(settings: Settings, world: World, world_file: str) -> str:
@@ -75,9 +75,13 @@ class GuideCody:
         except GuideCodyError:
             players = None  # Still starting, or too busy to answer.
         version = self.runtimes.state(world.flavour).current
-        return {"running": True, "world": world.name, "flavour": world.flavour,
+        started = server.started_at()
+        # Missing for a moment while Guide Cody itself starts the server.
+        marker = self.settings.run / world.flavour / "started"
+        return {"running": True, "unplanned": marker.exists() and marker.read_text() != started.isoformat(),
+                "world": world.name, "flavour": world.flavour,
                 "version": display_version(world.flavour, version), "players": players,
-                "started_at": int(server.started_at().timestamp()), "max_players": world.max_players,
+                "started_at": int(started.timestamp()), "max_players": world.max_players,
                 "address": self.settings.address,
                 "port": self.settings.port, "password": bool(world.password)}
 
@@ -131,6 +135,16 @@ class GuideCody:
             world = self.store.get(name)
             names = self.mods.set(world, text)
             return names, self.is_active(world)
+
+    def update_mods(self, name: str) -> bool:
+        """Get newer mods at the next start. Returns whether the world is running, so it needs a restart."""
+        with self.lock():
+            world = self.store.get(name)
+            if not world.mods:
+                raise GuideCodyError(f"{world.name} has no mods.")
+            world.update_mods = True
+            self.store.save(world)
+            return self.is_active(world)
 
     def compare_mods(self, name: str, text: str) -> dict:
         """What a new list would change, with names, without changing anything."""
@@ -193,11 +207,19 @@ class GuideCody:
         return self.backup(world.slug, automatic=True)
 
     def restore(self, name: str, backup_name: str = "") -> str:
+        """This also brings back a deleted world."""
+        with self.lock():
+            active = self.active()
+            if active and active[1].slug == slug_of(name):
+                raise GuideCodyError(f"Stop {active[1].name} before restoring it.")
+            return self.store.restore(slug_of(name), backup_name).name
+
+    def delete(self, name: str) -> str:
         with self.lock():
             world = self.store.get(name)
             if self.is_active(world):
-                raise GuideCodyError(f"Stop {world.name} before restoring it.")
-            return self.store.restore(world, backup_name).name
+                raise GuideCodyError(f"Stop {world.name} before deleting it.")
+            return self.store.delete(world).name
 
     def update(self, flavour: str, version: str = "", force: bool = False) -> str:
         """Install a version and use it. If its first start fails, the old one comes back."""
@@ -249,9 +271,15 @@ class GuideCody:
 
     def _start(self, world: World) -> World:
         if world.mods:
-            # Friends' mods update through Steam, so the server has to keep up to stay joinable.
-            self.mods.download(world.mods)
+            # Only updated on request. tModLoader gives people who join the versions the server has.
+            before = self.mods.versions(world.mods)
+            if world.update_mods:
+                self.mods.download(world.mods)
+            else:
+                self.mods.download_missing(world.mods)
             self.mods.enable(world, world.mods)
+            world.mod_updates = {mod: [before[mod], version] for mod, version in self.mods.versions(world.mods).items()
+                                 if before.get(mod, version) != version}
         backup = self.store.backup(world) if world.generated else None
         try:
             self._launch(world)
@@ -260,10 +288,10 @@ class GuideCody:
                 raise
             if backup:
                 # A newer server may have upgraded the world file, which older ones can't read.
-                self.store.restore(world, backup.name)
+                self.store.restore(world.slug, backup.name)
             self._launch(world)
         self.runtimes.mark_proven(world.flavour)
-        world.generated = True
+        world.generated, world.update_mods = True, False
         world.last_played = now()
         self.store.save(world)
         # Docker relaunches from this file after a reboot, which must never generate a new world.
@@ -284,7 +312,7 @@ class GuideCody:
         absent = sorted(set(self.mods.names(world.mods)) - (loaded & set(enabled)))
         if absent:
             raise GuideCodyError(f"tModLoader couldn't load: {', '.join(absent)}. "
-                                 "They may not support this tModLoader version.")
+                                 "They may not support this tModLoader version. Updating the mods may help.")
 
     def _launch(self, world: World) -> None:
         world_file = self.store.world_file(world)
@@ -306,7 +334,10 @@ class GuideCody:
 
         server = self.server(world.flavour)
         since = datetime.now(UTC)
+        # Docker restarts a crashed server by itself, which this file then gives away.
+        (run / "started").unlink(missing_ok=True)
         server.start()
+        (run / "started").write_text(server.started_at().isoformat())
         try:
             server.wait_until_ready(since, self.settings.start_timeout)
             if not world_file.is_file():

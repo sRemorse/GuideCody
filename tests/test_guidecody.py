@@ -3,6 +3,7 @@ import json
 import struct
 import zipfile
 import zlib
+from datetime import timedelta
 
 import pytest
 
@@ -73,8 +74,8 @@ def test_restore_can_be_undone_and_backups_are_capped(cody):
         cody.start("home")
         cody.stop()
     world = cody.store.get("home")
-    assert len(cody.store.backups(world)) == 3
-    oldest = cody.store.backups(world)[-1].name
+    assert len(cody.store.backups(world.slug)) == 3
+    oldest = cody.store.backups(world.slug)[-1].name
     after = world_text(cody, "home")
     cody.restore("home", oldest)
     assert world_text(cody, "home") != after
@@ -141,7 +142,7 @@ def test_automatic_backups_need_players_and_time_and_keep_their_own_count(cody, 
     assert cody.backup_if_due() == ""
 
     def pass_time():
-        for path in cody.store.backups(world):
+        for path in cody.store.backups(world.slug):
             day, rest = path.name.split("-", 1)
             path.rename(path.with_name(f"{int(day) - 10000}-{rest}"))
     pass_time()
@@ -152,11 +153,58 @@ def test_automatic_backups_need_players_and_time_and_keep_their_own_count(cody, 
     for _ in range(5):
         pass_time()
         assert cody.backup_if_due()
-    names = [path.name for path in cody.store.backups(world)]
+    names = [path.name for path in cody.store.backups(world.slug)]
     assert sum("auto" in name for name in names) == 3 and len(names) == 4
     pass_time()
     cody.stop(force=True)
     assert cody.backup_if_due() == ""
+
+
+def test_deleting_keeps_a_backup_that_brings_the_world_back(cody):
+    cody.create("Home", "vanilla", password="hunter2")
+    cody.start("home")
+    with pytest.raises(GuideCodyError, match="Stop Home"):
+        cody.delete("home")
+    cody.stop()
+    before = world_text(cody, "home")
+    cody.delete("home")
+    assert cody.store.all() == [] and not cody.store.folder("home").exists()
+    assert cody.store.restorable() == ["home"]
+    cody.restore("Home")
+    assert world_text(cody, "home") == before and cody.store.get("home").password == "hunter2"
+    with pytest.raises(GuideCodyError, match="no backups"):
+        cody.restore("../..")
+
+
+def test_status_tells_a_restart_by_docker_from_our_own(cody):
+    cody.create("Home", "vanilla")
+    cody.start("home")
+    assert cody.status()["unplanned"] is False
+    cody.server("vanilla").started += timedelta(minutes=5)
+    assert cody.status()["unplanned"] is True
+    cody.stop()
+    cody.start("home")
+    assert cody.status()["unplanned"] is False
+
+
+def test_mods_only_update_when_asked(cody, monkeypatch):
+    monkeypatch.setattr("guidecody.mods.look_up", lambda ids: dict.fromkeys(ids, ""))
+    monkeypatch.setattr(cody, "_check_mods_loaded", lambda world: None)
+    install_mod(cody, "1000001", "One", [])
+    cody.create("Modded", "tmodloader")
+
+    def newer(ids):
+        if ids:
+            install_mod(cody, "1000001", "One", [], version="2.0")
+    monkeypatch.setattr(cody.mods, "download", newer)
+    cody.set_mods("modded", "1000001")
+    assert cody.start("modded").mod_updates == {}
+    assert cody.update_mods("modded") is True
+    cody.stop()
+    assert cody.start("modded").mod_updates == {"One": ["1.0", "2.0"]}
+    cody.stop()
+    world = cody.start("modded")
+    assert world.mod_updates == {} and not world.update_mods
 
 
 def test_health_figures(tmp_path, monkeypatch):
@@ -207,23 +255,23 @@ def test_parse_ids():
             parse_ids(bad)
 
 
-def make_tmod(path, name, needs, compress):
+def make_tmod(path, name, needs, compress, version="1.0"):
     info = b"".join([text("author"), text("me" * 40), text("modReferences"), *map(text, needs), text(""),
                      text("!hideCode"), text("side"), b"\x01", text("version"), text("1.0"), text("")])
     stored = info
     if compress:
         deflate = zlib.compressobj(wbits=-15)
         stored = deflate.compress(info) + deflate.flush()
-    body = text(name) + text("1.0") + struct.pack("<i", 2)
+    body = text(name) + text(version) + struct.pack("<i", 2)
     body += text("icon.png") + struct.pack("<ii", 3, 3)
     body += text("Info") + struct.pack("<ii", len(info), len(stored)) + b"abc" + stored
     path.write_bytes(b"TMOD" + text("2026.10.3.1") + bytes(276) + struct.pack("<i", len(body)) + body)
 
 
-def install_mod(cody, mod_id, name, needs, compress=False):
+def install_mod(cody, mod_id, name, needs, compress=False, version="1.0"):
     folder = cody.mods.content(mod_id) / "2026.10"
-    folder.mkdir(parents=True)
-    make_tmod(folder / f"{name}.tmod", name, needs, compress)
+    folder.mkdir(parents=True, exist_ok=True)
+    make_tmod(folder / f"{name}.tmod", name, needs, compress, version)
 
 
 def test_mods_are_enabled_by_internal_name_and_dependencies_checked(cody, monkeypatch):

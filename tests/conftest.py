@@ -14,6 +14,7 @@ class FakeServer:
     def __init__(self, cody, flavour, broken):
         self.cody, self.flavour, self.broken = cody, flavour, broken
         self.up, self.online, self.lines = False, [], []
+        self.started = datetime(2026, 1, 1, tzinfo=UTC)
 
     def running(self):
         return self.up
@@ -31,7 +32,7 @@ class FakeServer:
         return {"cpu": 12.4, "memory": 1.5 * 1024 ** 3}
 
     def started_at(self):
-        return datetime(2026, 1, 1, tzinfo=UTC)
+        return self.started
 
     def log_of_this_run(self):
         return self.lines

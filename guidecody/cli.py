@@ -5,7 +5,7 @@ import sys
 from guidecody import GuideCodyError, PlayersOnline
 from guidecody.core import GuideCody
 from guidecody.service import serve
-from guidecody.worlds import DIFFICULTIES, FLAVOURS, SIZES
+from guidecody.worlds import DIFFICULTIES, FLAVOURS, SIZES, slug_of
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -37,11 +37,13 @@ def build_parser() -> argparse.ArgumentParser:
     mods = add("mods", "show a world's mods, or replace the list", world=True)
     mods.add_argument("ids", nargs="*", help="Steam Workshop IDs or links")
     mods.add_argument("--clear", action="store_true", help="remove every mod")
+    mods.add_argument("--update", action="store_true", help="get newer versions at the next start")
     add("storage-key", "show Magic Storage's admin key, after typing /msreqop in the game")
     add("backup", "back up a world now", world=True)
     add("backups", "list a world's backups", world=True)
     restore = add("restore", "put a backup back, the newest by default", world=True)
     restore.add_argument("backup", nargs="?", default="")
+    add("delete", "delete a world, keeping a last backup that restore can bring back", world=True)
     update = add("update", "update one server type, to the latest by default", force=True)
     update.add_argument("flavour", choices=FLAVOURS)
     update.add_argument("version", nargs="?", default="")
@@ -105,12 +107,20 @@ def run(args: argparse.Namespace, cody: GuideCody) -> None:
                 print(f"Set the mods it was made with before starting it: guidecody mods {w.slug} ID ID ...")
         case "start":
             print("Starting. A new or modded world can take several minutes.", flush=True)
-            print(f"{cody.start(args.world, args.force).name} is ready to join.")
+            w = cody.start(args.world, args.force)
+            print(f"{w.name} is ready to join.")
+            for mod, (old, new) in w.mod_updates.items():
+                print(f"Updated {mod} from {old} to {new}")
         case "stop":
             print(f"Saved and stopped {cody.stop(args.force).name}.")
         case "password":
             restart = cody.set_password(args.world, read_password())
             print("Password saved." + (" It applies after a restart." if restart else ""))
+        case "mods" if args.update:
+            running = cody.update_mods(args.world)
+            print("The mods update at the next start.")
+            if running:
+                print("Stop and start the world when everyone is ready.")
         case "mods":
             if args.ids or args.clear:
                 if cody.store.get(args.world).last_played:
@@ -127,10 +137,12 @@ def run(args: argparse.Namespace, cody: GuideCody) -> None:
         case "backup":
             print(f"Saved {cody.backup(args.world)}")
         case "backups":
-            for path in cody.store.backups(cody.store.get(args.world)):
+            for path in cody.store.backups(slug_of(args.world)):
                 print(path.name.removesuffix(".tar.gz"))
         case "restore":
             print(f"Restored {cody.restore(args.world, args.backup)}")
+        case "delete":
+            print(f"Deleted. Its last backup is {cody.delete(args.world)}")
         case "upgrade":
             raise GuideCodyError("Run this on the machine itself, not in the container: guidecody upgrade")
         case "serve":

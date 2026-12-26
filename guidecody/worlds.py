@@ -3,9 +3,10 @@
 import json
 import os
 import re
+import shutil
 import tarfile
 import tempfile
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,6 +22,10 @@ DIFFICULTIES = {"classic": 0, "expert": 1, "master": 2, "journey": 3}
 
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def slug_of(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
 def clean_line(value: str, what: str, limit: int) -> str:
@@ -44,6 +49,10 @@ class World:
     password: str = ""
     max_players: int = 8
     mods: list[str] = field(default_factory=list)
+    # Set when someone asks for newer mods, and done at the next start.
+    update_mods: bool = False
+    # What the last start updated: the mod's internal name, then its old and new version.
+    mod_updates: dict[str, list[str]] = field(default_factory=dict)
     created_at: str = ""
     last_played: str = ""
     # True once the server has generated the world file. After that a missing file is an
@@ -64,7 +73,7 @@ class WorldStore:
     def create(self, name: str, flavour: str, size: str = "medium", difficulty: str = "classic",
                seed: str = "", password: str = "") -> World:
         name = clean_line(name, "world name", 27)
-        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        slug = slug_of(name)
         if not slug:
             raise GuideCodyError("The world name needs at least one letter or number.")
         for value, allowed, what in ((flavour, FLAVOURS, "server type"), (size, SIZES, "size"),
@@ -95,11 +104,12 @@ class WorldStore:
         give_to_server(self.settings, path)
 
     def get(self, name: str) -> World:
-        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        slug = slug_of(name)
         path = self.folder(slug) / "world.json"
         if not slug or not path.is_file():
             raise GuideCodyError(f"There is no world called {name}.")
-        return World(**json.loads(path.read_text()))
+        saved, known = json.loads(path.read_text()), {f.name for f in fields(World)}
+        return World(**{key: value for key, value in saved.items() if key in known})
 
     def all(self) -> list[World]:
         found = [self.get(p.parent.name) for p in self.settings.worlds.glob("*/world.json")]
@@ -107,12 +117,21 @@ class WorldStore:
 
     # Backups
 
-    def backups(self, world: World) -> list[Path]:
-        """Newest first."""
-        return sorted((self.settings.backups / world.slug).glob("*.tar.gz"), reverse=True)
+    def backups(self, slug: str) -> list[Path]:
+        """Newest first. They outlive the world, so a deleted one can be brought back."""
+        return sorted((self.settings.backups / slug).glob("*.tar.gz"), reverse=True)
+
+    def restorable(self) -> list[str]:
+        return sorted({path.parent.name for path in self.settings.backups.glob("*/*.tar.gz")})
+
+    def delete(self, world: World) -> Path:
+        """Remove a world, leaving one last backup behind."""
+        last = self.backup(world)
+        shutil.rmtree(self.folder(world.slug))
+        return last
 
     def last_backup_age(self, world: World) -> timedelta:
-        newest = next(iter(self.backups(world)), None)
+        newest = next(iter(self.backups(world.slug)), None)
         if newest is None:
             return timedelta.max
         stamp = newest.name.removesuffix(".tar.gz").removesuffix("-auto")
@@ -128,17 +147,17 @@ class WorldStore:
             tar.add(self.folder(world.slug), arcname=world.slug)
         partial.replace(target)
         # Counted by kind, so a long day of automatic backups never pushes out the ones from each start.
-        same_kind = [path for path in self.backups(world) if path.name.endswith(AUTOMATIC) == automatic]
+        same_kind = [path for path in self.backups(world.slug) if path.name.endswith(AUTOMATIC) == automatic]
         for old in same_kind[self.settings.backups_kept:]:
             if old != keep:
                 old.unlink()
         return target
 
-    def restore(self, world: World, backup_name: str = "") -> Path:
+    def restore(self, slug: str, backup_name: str = "") -> Path:
         """Put a backup back. The current state is backed up first, so this can be undone."""
-        available = {p.name.removesuffix(".tar.gz"): p for p in self.backups(world)}
+        available = {p.name.removesuffix(".tar.gz"): p for p in self.backups(slug)} if slug else {}
         if not available:
-            raise GuideCodyError(f"{world.name} has no backups yet.")
+            raise GuideCodyError(f"There are no backups of a world called {slug}.")
         name = backup_name.removesuffix(".tar.gz") or next(iter(available))
         if name not in available:
             raise GuideCodyError(f"No backup called {name}. Available: {', '.join(available)}.")
@@ -146,13 +165,15 @@ class WorldStore:
         with tempfile.TemporaryDirectory(dir=self.settings.worlds, prefix=".restore-") as scratch:
             with tarfile.open(chosen) as tar:
                 tar.extractall(scratch, filter="data")
-            self.backup(world, keep=chosen)
-            current, replaced = self.folder(world.slug), Path(scratch) / "replaced"
-            current.rename(replaced)
+            current, replaced = self.folder(slug), Path(scratch) / "replaced"
+            if current.exists():
+                self.backup(self.get(slug), keep=chosen)
+                current.rename(replaced)
             try:
-                (Path(scratch) / world.slug).rename(current)
+                (Path(scratch) / slug).rename(current)
             except OSError:
-                replaced.rename(current)
+                if replaced.exists():
+                    replaced.rename(current)
                 raise
         give_to_server(self.settings, current)
         return chosen

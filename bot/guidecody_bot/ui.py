@@ -9,6 +9,7 @@ from discord import ui
 from guidecody_bot.access import check, is_owner
 from guidecody_bot.embeds import ASK, BUSY, FAILED, IDLE, INFO, OK, GuideEmbed, Style, esc
 from guidecody_bot.manager import ManagerError, PlayersOnline
+from guidecody_bot.news import mods_updated
 
 log = logging.getLogger(__name__)
 
@@ -196,6 +197,9 @@ async def start_world(interaction, name: str, force: bool = False) -> None:
     started = await work(interaction, f"Starting {esc(world['name'])}", note, "start", name=name, force=force)
     if started:
         await announce(interaction, status_embed(await manager.call("status")))
+        updates = mods_updated(started)
+        if updates and not await interaction.client.post_news(updates):
+            await announce(interaction, updates)
 
 
 async def stop_world(interaction, force: bool = False) -> None:
@@ -219,7 +223,7 @@ async def pick_world(interaction) -> None:
         return await say(interaction, Card(empty, new_world_button()))
     text = "\n\n".join(world_line(w) for w in worlds[:25])
     older = f"{len(worlds) - 25} older worlds aren't shown. Use /start and type the name." if len(worlds) > 25 else ""
-    await say(interaction, Card(GuideEmbed("Worlds", text, footer=older), WorldMenu(worlds[:25])))
+    await say(interaction, Card(GuideEmbed("Worlds", text, footer=older), world_menu(worlds[:25])))
 
 
 async def show_world(interaction, name: str) -> None:
@@ -238,6 +242,8 @@ def world_card(world: dict, title: str = "", style: Style = INFO, note: str = ""
     if world["flavour"] == "tmodloader":
         fields["Mods"] = str(len(world["mods"]))
         buttons.append(Do("Mods", lambda i: open_mods(i, slug)))
+        if not world["mods"]:
+            buttons.append(Do("Copy mods", lambda i: copy_mods(i, slug)))
     buttons.append(Do("Back up", lambda i: back_up(i, slug)))
     body = f"{kind}\n\n{note}" if note else kind
     return Card(GuideEmbed(title or esc(world["name"]), body, style, fields), *buttons)
@@ -247,6 +253,63 @@ async def back_up(interaction, name: str) -> None:
     await interaction.response.defer(ephemeral=True)
     made = await interaction.client.manager.call("backup", name=name)
     await say(interaction, Card(GuideEmbed("Backed up", f"Saved as `{made}`.", OK)))
+
+
+async def set_news(interaction, on: bool) -> None:
+    await interaction.response.defer(ephemeral=True)
+    if on:
+        # Posting right away shows whether the bot is allowed to write here.
+        welcome = GuideEmbed("Server news", "Crashes and finished mod updates will show up here.")
+        try:
+            await interaction.channel.send(embed=welcome)
+        except discord.Forbidden:
+            raise ManagerError("I'm not allowed to post in this channel. Give me Send Messages here.") from None
+    interaction.client.news.post_in(interaction.channel_id if on else 0)
+    await say(interaction, Card(GuideEmbed("News is on" if on else "News is off", style=OK if on else IDLE)))
+
+
+async def ask_to_delete(interaction, name: str) -> None:
+    await interaction.response.defer(ephemeral=True)
+    world = await interaction.client.manager.call("world", name=name)
+
+    async def delete(press):
+        if not is_owner(press):
+            raise ManagerError("Only the owner can delete worlds.")
+        await press.response.defer(ephemeral=True)
+        last = await press.client.manager.call("delete", name=world["slug"])
+        done = f"`/restore` can bring it back from the backup `{last}`."
+        await say(press, Card(GuideEmbed(f"Deleted {esc(world['name'])}", done, OK)))
+        await press.client.refresh()
+
+    text = "It's backed up one last time first, and its backups are kept."
+    await say(interaction, Card(GuideEmbed(f"Delete {esc(world['name'])}?", text, ASK),
+                                Do("Delete", delete, discord.ButtonStyle.danger)))
+
+
+async def copy_mods(interaction, name: str) -> None:
+    await interaction.response.defer(ephemeral=True)
+    target = await interaction.client.manager.call("world", name=name)
+    if target["flavour"] != "tmodloader":
+        raise ManagerError(f"{target['name']} is a vanilla world, so it can't have mods.")
+    sources = [w for w in await interaction.client.manager.call("worlds") if w["mods"] and w["slug"] != target["slug"]]
+    if not sources:
+        raise ManagerError("No other world has mods yet.")
+    mods = {w["slug"]: " ".join(w["mods"]) for w in sources}
+    options = [discord.SelectOption(label=w["name"], value=w["slug"], description=f"{len(w['mods'])} mods")
+               for w in sources[:25]]
+    menu = Menu("Copy from", options, lambda i, chosen: change_mods(i, target["slug"], mods[chosen]))
+    ask = GuideEmbed(f"Copy mods to {esc(target['name'])}", "This replaces its whole list.")
+    await say(interaction, Card(ask, menu))
+
+
+async def update_mods(interaction, name: str) -> None:
+    await interaction.response.defer(ephemeral=True)
+    world = await interaction.client.manager.call("world", name=name)
+    running = (await interaction.client.manager.call("update_mods", name=name))["restart_needed"]
+    text = "Stop and start the world when everyone is ready." if running else "Start the world to do it now."
+    buttons = [] if running else [Do("Start", lambda i: start_world(i, world["slug"]), discord.ButtonStyle.success)]
+    title = f"{esc(world['name'])} updates its mods at the next start"
+    await say(interaction, Card(GuideEmbed(title, text, OK), *buttons))
 
 
 async def list_mods(interaction, name: str) -> None:
@@ -278,15 +341,22 @@ def new_world_button(**options) -> Do:
     return Do("New world", open_new_world, **options)
 
 
-class WorldMenu(ui.Select):
-    def __init__(self, worlds: list[dict]):
-        super().__init__(placeholder="Choose a world", options=[
-            discord.SelectOption(label=w["name"], value=w["slug"],
-                                 description=f"{TYPES[w['flavour']]}, {w['size']}, {w['difficulty']}")
-            for w in worlds])
+class Menu(ui.Select):
+    """A menu that runs a function with the interaction and what was picked."""
+
+    def __init__(self, placeholder: str, options: list[discord.SelectOption], action):
+        super().__init__(placeholder=placeholder, options=options)
+        self.action = action
 
     async def callback(self, interaction):
-        await show_world(interaction, self.values[0])
+        await self.action(interaction, self.values[0])
+
+
+def world_menu(worlds: list[dict]) -> Menu:
+    return Menu("Choose a world", [
+        discord.SelectOption(label=w["name"], value=w["slug"],
+                             description=f"{TYPES[w['flavour']]}, {w['size']}, {w['difficulty']}")
+        for w in worlds], show_world)
 
 
 def choices(options: dict[str, str], default: str) -> ui.RadioGroup:
@@ -364,13 +434,17 @@ class ModsPopup(Popup, title="Mods"):
                                description="One per line. This replaces the whole list."))
 
     async def on_submit(self, interaction):
-        await interaction.response.defer(ephemeral=True)
-        slug, ids = self.slug, self.ids.value
-        change = await interaction.client.manager.call("compare_mods", name=slug, ids=ids)
-        if not change["played"] or not (change["added"] or change["removed"]):
-            return await set_mods(interaction, slug, ids)
-        go = Do("Change the mods", lambda i: set_mods(i, slug, ids), discord.ButtonStyle.danger)
-        await say(interaction, Card(mod_warning(change), go))
+        await change_mods(interaction, self.slug, self.ids.value)
+
+
+async def change_mods(interaction, name: str, ids: str) -> None:
+    """Set the mods, asking first if that could upset a world people have played on."""
+    await interaction.response.defer(ephemeral=True)
+    change = await interaction.client.manager.call("compare_mods", name=name, ids=ids)
+    if not change["played"] or not (change["added"] or change["removed"]):
+        return await set_mods(interaction, name, ids)
+    go = Do("Change the mods", lambda i: set_mods(i, name, ids), discord.ButtonStyle.danger)
+    await say(interaction, Card(mod_warning(change), go))
 
 
 def mod_lines(mods: dict[str, str]) -> list[str]:

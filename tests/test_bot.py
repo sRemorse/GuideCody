@@ -1,6 +1,7 @@
 """Drives the real commands, buttons and pop-ups against a real manager service."""
 
 import threading
+from datetime import timedelta
 from types import SimpleNamespace
 
 import discord
@@ -9,6 +10,7 @@ from guidecody_bot import ui
 from guidecody_bot.client import Config, GuideCodyBot
 from guidecody_bot.embeds import GuideEmbed, clip
 from guidecody_bot.manager import Manager, ManagerError
+from guidecody_bot.news import News
 
 from guidecody.service import make_server
 from tests.test_guidecody import TWLD, install_mod, make_wld
@@ -37,6 +39,7 @@ class Recorder:
                                         send_message=self._send, send_modal=self._modal)
         self.expired = expired
         self.followup = SimpleNamespace(send=self._followup)
+        self.channel_id = 7
         self.channel = SimpleNamespace(send=self._channel)
 
     async def _defer(self, ephemeral=False):
@@ -250,6 +253,76 @@ async def test_health_shows_the_machine_and_warns_when_it_is_full(bot, cody, mon
     assert "Disk space is running low" in (await run(bot, "health")).text
 
 
+async def test_news_tells_a_crash_once_and_when_it_is_over(tmp_path):
+    news = News(tmp_path / "news.json")
+
+    def look(started_at, unplanned=False, players=(), world="Home"):
+        status = {"running": True, "world": world, "players": players, "started_at": started_at, "unplanned": unplanned}
+        return [embed.title for embed in news.compare(status)]
+
+    assert look(1, True) == []  # The first look has nothing to compare with.
+    news = News(tmp_path / "news.json")  # The bot restarted, perhaps along with the machine.
+    assert look(2, True, None) == ["🔴 Home went down"]
+    assert look(3, True, None) == []  # Once is enough while it keeps crashing.
+    assert look(3, True) == ["🟢 Home is back"]
+    assert look(3, True) == []
+    assert look(4) == look(5, world="Other") == []  # Someone restarted it, then switched worlds.
+    assert news.compare({"running": False}) == []
+
+
+async def test_news_is_posted_where_the_owner_asked(bot, cody, monkeypatch):
+    posts = []
+
+    async def send(embed):
+        posts.append(embed.title)
+    monkeypatch.setattr(bot, "get_partial_messageable", lambda channel: SimpleNamespace(send=send))
+    assert "Only the server's owner" in (await run(bot, "news")).text
+    await new_world(bot, "Home")
+    await run(bot, "start", world="home")
+
+    async def crash():
+        cody.server("vanilla").started += timedelta(minutes=5)
+        await bot.refresh()
+    await crash()
+    assert posts == []
+    who = await run(bot, "news", Recorder(bot, user_id=OWNER))
+    assert "News is on" in who.text and "Server news" in who.text
+    await crash()
+    assert posts == ["🔴 Home went down", "🟢 Home is back"]
+    await run(bot, "news", Recorder(bot, user_id=OWNER), on=False)
+    await crash()
+    assert len(posts) == 2
+
+
+async def test_copying_mods_from_another_world(bot, cody, monkeypatch):
+    for place in ("mods", "core"):
+        monkeypatch.setattr(f"guidecody.{place}.look_up", lambda ids: {i: f"Mod {i}" for i in ids})
+    monkeypatch.setattr(cody.mods, "download", lambda ids: None)
+    install_mod(cody, "1000001", "One", [])
+    new = await new_world(bot, "Second", "tmodloader")
+    pressed = Recorder(bot, pressed=True)
+    with pytest.raises(ManagerError, match="No other world"):
+        await new.button("Copy mods").callback(pressed)
+    await new_world(bot, "First", "tmodloader")
+    cody.set_mods("first", "1000001")
+    who = await run(bot, "mods copy", world="second")
+    menu = who.seen[-1][2].children[0]
+    menu._values = ["first"]
+    picked = Recorder(bot, pressed=True)
+    await menu.callback(picked)
+    assert "1 mods set" in picked.text and cody.store.get("second").mods == ["1000001"]
+
+
+async def test_deleting_asks_first_and_is_owner_only(bot, cody):
+    await new_world(bot, "Home")
+    assert "Only the server's owner" in (await run(bot, "world delete", world="home")).text
+    who = await run(bot, "world delete", Recorder(bot, user_id=OWNER), world="home")
+    assert "Delete Home?" in who.text and cody.store.get("home")
+    done = Recorder(bot, user_id=OWNER, pressed=True)
+    await who.button("Delete").callback(done)
+    assert "Deleted Home" in done.text and cody.store.all() == []
+
+
 async def test_storage_key_is_private_and_owner_only(bot, cody):
     await new_world(bot, "Home")
     await run(bot, "start", world="home")
@@ -304,7 +377,7 @@ async def test_service_needs_the_token_and_hides_private_methods(bot):
 async def test_commands_and_panel_are_valid_for_discord(bot):
     names = {c.name for c in bot.tree.get_commands()}
     assert names == {"panel", "status", "health", "start", "stop", "password", "backup", "restore", "update",
-                     "world", "mods"}
+                     "world", "mods", "news"}
     for command in bot.tree.get_commands():
         command.to_dict(bot.tree)
     assert ui.Panel().is_persistent()

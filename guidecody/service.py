@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from guidecody import GuideCodyError, PlayersOnline
 from guidecody.core import GuideCody
 from guidecody.runtimes import display_version
+from guidecody.worlds import slug_of
 
 PORT = 8080
 BACKUP_CHECK = 300  # Seconds between looks at whether a backup is due.
@@ -64,6 +65,9 @@ class Methods:
         names, restart = self._cody.set_mods(name, ids)
         return {"mods": names, "restart_needed": restart}
 
+    def update_mods(self, name: str):
+        return {"restart_needed": self._cody.update_mods(name)}
+
     def compare_mods(self, name: str, ids: str):
         return self._cody.compare_mods(name, ids)
 
@@ -71,8 +75,13 @@ class Methods:
         return self._cody.backup(name).removesuffix(".tar.gz")
 
     def backups(self, name: str):
-        store = self._cody.store
-        return [path.name.removesuffix(".tar.gz") for path in store.backups(store.get(name))]
+        return [path.name.removesuffix(".tar.gz") for path in self._cody.store.backups(slug_of(name))]
+
+    def restorable(self):
+        return self._cody.store.restorable()
+
+    def delete(self, name: str):
+        return self._cody.delete(name).removesuffix(".tar.gz")
 
     def restore(self, name: str, backup: str = ""):
         return self._cody.restore(name, backup).removesuffix(".tar.gz")
