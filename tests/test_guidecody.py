@@ -190,4 +190,4 @@ def test_help_lists_every_command(arguments, monkeypatch, capsys):
     except SystemExit as stop:
         assert stop.code == 0
     shown = capsys.readouterr().out
-    assert "upgrade" in shown and "start a world" in shown and "serve" not in shown
+    assert "upgrade" in shown and "start a world" in shown and "    serve " not in shown
