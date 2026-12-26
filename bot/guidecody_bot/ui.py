@@ -95,7 +95,7 @@ async def work(interaction, doing: str, note: str, method: str, **arguments):
         await announce(interaction, GuideEmbed("That didn't work", esc(str(error)), FAILED))
         return None
     finally:
-        await interaction.client.refresh_panel()
+        await interaction.client.refresh()
 
 
 # Embeds
@@ -115,6 +115,18 @@ def status_embed(status: dict) -> GuideEmbed:
         "Password": "needed" if status["password"] else "none",
         "Players": players,
         "Server": f"{TYPES[status['flavour']]} {status['version']}"})
+
+
+def activity_text(status: dict) -> str:
+    """The line under the bot's name. Discord shows it as it is and allows 128 characters."""
+    if not status["running"]:
+        return "No server running"
+    if status["players"] is None:
+        return f"{status['world']}: starting"
+    text = f"{status['world']}: {len(status['players'])}/{status['max_players']} players"
+    if status["players"]:
+        text += f" ({', '.join(status['players'])})"
+    return text if len(text) <= 128 else text[:127] + "…"
 
 
 def world_line(world: dict) -> str:
@@ -166,7 +178,7 @@ async def stop_world(interaction, force: bool = False) -> None:
         anyway = Do("Stop anyway", lambda i: stop_world(i, force=True), discord.ButtonStyle.danger)
         text = f"{esc(str(error))}\nStopping will disconnect them."
         return await say(interaction, Card(GuideEmbed("People are playing", text, ASK), anyway))
-    await interaction.client.refresh_panel()
+    await interaction.client.refresh()
     await announce(interaction, GuideEmbed(f"Stopped {esc(world['name'])}", "The world was saved first.", IDLE))
 
 

@@ -42,6 +42,7 @@ class GuideCodyBot(discord.Client):
         self.config, self.manager = config, manager
         self.tree = Tree(self)
         self._shown: GuideEmbed | None = None
+        self._activity: str | None = None
         add_commands(self.tree)
 
     async def setup_hook(self):
@@ -50,7 +51,7 @@ class GuideCodyBot(discord.Client):
         # Commands exist only in this one server, never globally.
         self.tree.copy_global_to(guild=guild)
         await self.tree.sync(guild=guild)
-        self.keep_panel_fresh.start()
+        self.keep_fresh.start()
 
     async def close(self):
         await self.manager.close()
@@ -58,6 +59,7 @@ class GuideCodyBot(discord.Client):
 
     async def on_ready(self):
         log.info("Signed in as %s", self.user)
+        self._activity = None  # A new connection starts without one.
         for guild in self.guilds:
             await self.on_guild_join(guild)
 
@@ -76,14 +78,28 @@ class GuideCodyBot(discord.Client):
         self.panel_file.write_text(json.dumps({"channel": message.channel.id, "message": message.id}))
         self._shown = None
 
-    async def refresh_panel(self) -> None:
-        """Update the panel message if there is one. Never lets a problem reach the caller."""
-        if not self.panel_file.exists():
+    async def refresh(self) -> None:
+        """Update the bot's activity and its panel. Never lets a problem reach the caller."""
+        try:
+            status = await self.manager.call("status")
+            embed, activity = ui.status_embed(status), ui.activity_text(status)
+        except ManagerError as error:
+            embed, activity = GuideEmbed("Guide Cody has a problem", esc(str(error)), FAILED), "Not available"
+        await self.show_activity(activity)
+        await self.show_panel(embed)
+
+    async def show_activity(self, text: str) -> None:
+        if text == self._activity or not self.is_ready():
             return
         try:
-            embed = ui.status_embed(await self.manager.call("status"))
-        except ManagerError as error:
-            embed = GuideEmbed("Guide Cody has a problem", esc(str(error)), FAILED)
+            await self.change_presence(activity=discord.CustomActivity(text))
+            self._activity = text
+        except (discord.DiscordException, OSError):
+            log.warning("Couldn't update the activity", exc_info=True)
+
+    async def show_panel(self, embed: GuideEmbed) -> None:
+        if not self.panel_file.exists():
+            return
         if embed == self._shown:
             return
         place = json.loads(self.panel_file.read_text())
@@ -97,10 +113,10 @@ class GuideCodyBot(discord.Client):
             log.warning("Couldn't update the panel", exc_info=True)
 
     @tasks.loop(minutes=1)
-    async def keep_panel_fresh(self):
-        await self.refresh_panel()
+    async def keep_fresh(self):
+        await self.refresh()
 
-    @keep_panel_fresh.before_loop
+    @keep_fresh.before_loop
     async def wait_for_discord(self):
         await self.wait_until_ready()
 

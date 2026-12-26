@@ -37,7 +37,8 @@ The bot serves one Discord server, and only people with one role in it. To use i
 4. Put the token and both IDs in `.env` as `DISCORD_TOKEN`, `DISCORD_GUILD_ID` and `DISCORD_ROLE_ID`, and run
    `sudo ./setup.sh`.
 
-Type `/panel` in a channel to post the control panel. These commands do the same things:
+The bot's activity shows the running world and who is playing. Type `/panel` in a channel to post the control panel. These
+commands do the same things:
 
 | Command | What it does |
 | --- | --- |

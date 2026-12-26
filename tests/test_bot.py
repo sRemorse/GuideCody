@@ -286,6 +286,24 @@ async def test_status_embed_shows_how_to_join(bot, cody):
         assert part in who.text
 
 
+async def test_activity_shows_the_world_and_who_is_playing(bot, cody, monkeypatch):
+    shown = []
+
+    async def change(activity):
+        shown.append(activity.name)
+    monkeypatch.setattr(bot, "change_presence", change)
+    monkeypatch.setattr(bot, "is_ready", lambda: True)
+    await bot.refresh()
+    await bot.refresh()
+    await new_world(bot, "Home")
+    await run(bot, "start", world="home")
+    cody.server("vanilla").online = ["Ryan", "Bea"]
+    await bot.refresh()
+    assert shown == ["No server running", "Home: 0/8 players", "Home: 2/8 players (Ryan, Bea)"]
+    status = {"running": True, "world": "Home", "players": ["x" * 20] * 8, "max_players": 8}
+    assert len(ui.activity_text(status)) == 128
+
+
 async def test_panel_is_posted_remembered_and_kept_current(bot, cody, monkeypatch):
     edits = []
 
@@ -303,8 +321,8 @@ async def test_panel_is_posted_remembered_and_kept_current(bot, cody, monkeypatc
     who.followup.send = sent
     await run(bot, "panel", who)
     assert who.button("Worlds") and "Nothing is running" in who.text
-    await bot.refresh_panel()
-    await bot.refresh_panel()
+    await bot.refresh()
+    await bot.refresh()
     await new_world(bot, "Home")
     await run(bot, "start", world="home")
     assert edits == ["⚪ Nothing is running", "🟢 Home is running"]
