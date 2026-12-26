@@ -1,0 +1,211 @@
+"""Drives the real commands, buttons and pop-ups against a real manager service."""
+
+import threading
+from types import SimpleNamespace
+
+import discord
+import pytest
+from guidecody_bot import ui
+from guidecody_bot.client import Config, GuideCodyBot
+from guidecody_bot.manager import Manager, ManagerError
+
+from guidecody.service import make_server
+
+TOKEN = "t" * 32
+GUILD, ROLE, OWNER = 10, 20, 30
+
+
+class Recorder:
+    """Records what a person would see. `seen` holds (kind, private, payload)."""
+
+    def __init__(self, bot, user_id=1, roles=(ROLE,), guild_id=GUILD, expired=False):
+        self.client, self.guild_id, self.seen, self._done = bot, guild_id, [], False
+        self.type = discord.InteractionType.application_command
+        self.guild = SimpleNamespace(owner_id=OWNER)
+        self.namespace = SimpleNamespace(world="")
+        self.user = object.__new__(discord.Member)
+        self.user._user = SimpleNamespace(id=user_id, mention=f"<@{user_id}>")
+        self.user._roles = discord.utils.SnowflakeList(roles)
+        self.user.guild = SimpleNamespace(get_role=lambda i: SimpleNamespace(id=i))
+        self.response = SimpleNamespace(is_done=lambda: self._done, defer=self._defer,
+                                        send_message=self._send, send_modal=self._modal)
+        self.expired = expired
+        self.followup = SimpleNamespace(send=self._followup)
+        self.channel = SimpleNamespace(send=self._channel)
+
+    async def _defer(self, **_):
+        self._done = True
+
+    async def _send(self, content=None, view=None, ephemeral=False, **_):
+        self._done = True
+        if view:
+            view.to_components()
+            assert view.content_length() <= 4000
+        self.seen.append(("message", ephemeral, view or content))
+
+    async def _followup(self, **options):
+        if not self.expired or not self.seen:
+            return await self._send(**options)
+        raise discord.HTTPException(SimpleNamespace(status=401, reason="expired"), "Invalid Webhook Token")
+
+    async def _channel(self, view):
+        self.seen.append(("channel", False, view))
+
+    async def _modal(self, modal):
+        modal.to_dict()
+        self._done = True
+        self.seen.append(("modal", True, modal))
+
+    @property
+    def text(self):
+        parts = []
+        for _, _, view in self.seen:
+            if isinstance(view, str):
+                parts.append(view)
+            elif isinstance(view, ui.Card):
+                parts += [i.content for i in view.walk_children() if isinstance(i, discord.ui.TextDisplay)]
+        return "\n".join(parts)
+
+    def button(self, label):
+        view = self.seen[-1][2]
+        return next(i for i in view.walk_children() if isinstance(i, ui.Do) and i.label == label)
+
+
+@pytest.fixture
+async def bot(cody, tmp_path):
+    server = make_server(cody, TOKEN, ("127.0.0.1", 0))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    manager = Manager(f"http://127.0.0.1:{server.server_port}", TOKEN)
+    bot = GuideCodyBot(Config(GUILD, ROLE, state=tmp_path), manager)
+    yield bot
+    await manager.close()
+    server.shutdown()
+    server.server_close()
+
+
+async def run(bot, name, who=None, **arguments):
+    """Go through the same access check and callback that Discord would trigger."""
+    who = who or Recorder(bot)
+    command = bot.tree.get_command(name.split()[0])
+    if " " in name:
+        command = command.get_command(name.split()[1])
+    if await bot.tree.interaction_check(who):
+        try:
+            for check in command.checks:
+                if not check(who):
+                    raise discord.app_commands.CheckFailure
+            await command.callback(who, **arguments)
+        except Exception as error:
+            await bot.tree.on_error(who, error)
+    return who
+
+
+def fill(popup, **values):
+    for name, value in values.items():
+        getattr(popup, name)._value = value
+
+
+async def new_world(bot, name, flavour="vanilla"):
+    who = await run(bot, "world create")
+    popup = who.seen[0][2]
+    fill(popup, name=name, flavour=flavour, size="small", difficulty="expert", seed="")
+    submit = Recorder(bot)
+    await popup.on_submit(submit)
+    return submit
+
+
+@pytest.mark.parametrize("options", [
+    {"roles": ()}, {"roles": (99,)}, {"guild_id": 11}, {"user_id": OWNER, "roles": ()}])
+async def test_everything_is_refused_without_the_role_in_the_right_server(bot, options):
+    who = await run(bot, "stop", Recorder(bot, **options))
+    assert who.text == "You don't have the role for this bot." and who.seen[0][1]
+    for view in (ui.Panel(), ui.Card("x"), ui.NewWorldPopup()):
+        assert not await view.interaction_check(Recorder(bot, **options))
+    for view in (ui.Panel(), ui.Card("x"), ui.NewWorldPopup()):
+        assert await view.interaction_check(Recorder(bot))
+
+
+async def test_create_start_and_stop_through_the_ui(bot, cody):
+    created = await new_world(bot, "My *World*")
+    assert "Created My \\*World\\*" in created.text and created.seen[-1][1]
+    who = Recorder(bot)
+    await created.button("Start").callback(who)
+    assert "is running" in who.text and who.seen[-1][1] is False
+    assert cody.server("vanilla").up
+    assert "Saved and stopped" in (await run(bot, "stop")).text
+    assert not cody.server("vanilla").up
+
+
+async def test_stop_asks_first_when_people_are_playing(bot, cody):
+    await new_world(bot, "Home")
+    await run(bot, "start", world="home")
+    cody.server("vanilla").online = ["Ada"]
+    who = await run(bot, "stop")
+    assert "Ada" in who.text and cody.server("vanilla").up
+    await who.button("Stop anyway").callback(Recorder(bot))
+    assert not cody.server("vanilla").up
+
+
+async def test_only_the_owner_can_switch_away_from_players(bot, cody):
+    await new_world(bot, "One")
+    await new_world(bot, "Two", "tmodloader")
+    await run(bot, "start", world="one")
+    cody.server("vanilla").online = ["Ada"]
+    friend = await run(bot, "start", world="two")
+    assert "Wait until" in friend.text and cody.server("vanilla").up
+    owner = await run(bot, "start", Recorder(bot, user_id=OWNER), world="two")
+    await owner.button("Switch anyway").callback(Recorder(bot, user_id=OWNER))
+    assert cody.server("tmodloader").up
+
+
+async def test_updates_and_restores_are_owner_only(bot):
+    for name, arguments in (("update", {"server": "vanilla", "version": "1.4.6.2"}), ("restore", {"world": "x"})):
+        assert "Only the server's owner" in (await run(bot, name, **arguments)).text
+    who = await run(bot, "update", Recorder(bot, user_id=OWNER), server="vanilla", version="1.4.6.2")
+    assert "next start" in who.text
+
+
+async def test_password_never_appears_in_a_message(bot, cody):
+    await new_world(bot, "Home")
+    popup = (await run(bot, "password", world="home")).seen[0][2]
+    fill(popup, password="hunter2")
+    who = Recorder(bot)
+    await popup.on_submit(who)
+    assert cody.store.get("home").password == "hunter2"
+    assert "hunter2" not in who.text and who.seen[-1][1]
+    assert "hunter2" not in (await run(bot, "status")).text
+
+
+async def test_result_still_arrives_after_discords_time_limit(bot):
+    await new_world(bot, "Home")
+    who = await run(bot, "start", Recorder(bot, expired=True), world="home")
+    assert [kind for kind, _, _ in who.seen][-1] == "channel"
+
+
+async def test_mod_errors_reach_the_person(bot):
+    await new_world(bot, "Modded", "tmodloader")
+    popup = (await run(bot, "mods set", world="modded")).seen[0][2]
+    fill(popup, ids="calamity")
+    who = Recorder(bot)
+    await popup.on_submit(who)
+    assert "isn't a Workshop ID" in who.text
+    await new_world(bot, "Plain")
+    assert "vanilla world" in (await run(bot, "mods set", world="plain")).text
+
+
+async def test_service_needs_the_token_and_hides_private_methods(bot):
+    wrong = Manager(bot.manager.url, "nope")
+    with pytest.raises(ManagerError, match="token"):
+        await wrong.call("status")
+    await wrong.close()
+    for name in ("_cody", "__init__", "nothing"):
+        with pytest.raises(ManagerError, match="Unknown"):
+            await bot.manager.call(name)
+
+
+async def test_commands_and_panel_are_valid_for_discord(bot):
+    names = {c.name for c in bot.tree.get_commands()}
+    assert names == {"panel", "status", "start", "stop", "password", "backup", "restore", "update", "world", "mods"}
+    for command in bot.tree.get_commands():
+        command.to_dict(bot.tree)
+    assert ui.Panel().is_persistent()

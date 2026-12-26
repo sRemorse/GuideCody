@@ -3,7 +3,8 @@
 Runs Terraria servers at home with Docker, one at a time, and lets you switch between saved worlds.
 Vanilla and [tModLoader](https://github.com/tModLoader/tModLoader) are separate containers that update independently.
 
-The Discord bot is the next step and isn't here yet. For now everything goes through the `guidecody` command.
+Friends control it from Discord, through a panel with buttons and pop-ups. You can also use the `guidecody` command on
+the machine itself.
 
 ## Set up
 
@@ -21,7 +22,33 @@ servers. Run it again after a `git pull`.
 Friends connect straight to the game over TCP, which an ordinary web reverse proxy doesn't carry. Forward TCP port 7777
 on your router to this machine. If your domain is behind Cloudflare's proxy, give the game a DNS-only record.
 
-## Use
+## Discord bot
+
+The bot serves one Discord server, and only people with one role in it. To use it elsewhere, host your own copy.
+
+1. In the [Discord developer portal](https://discord.com/developers/applications), create an application. Under **Bot**,
+   copy the token. It needs no privileged intents.
+2. Under **OAuth2 > URL Generator**, tick `bot` and `applications.commands`, then the permissions View Channels and
+   Send Messages. Open the link to add the bot to your server.
+3. Turn on Developer Mode in Discord's advanced settings, then right-click your server and the role to copy their IDs.
+4. Put the token and both IDs in `.env` as `DISCORD_TOKEN`, `DISCORD_GUILD_ID` and `DISCORD_ROLE_ID`, and run
+   `sudo ./setup.sh`.
+
+Type `/panel` in a channel to post the control panel. These commands do the same things:
+
+| Command | What it does |
+| --- | --- |
+| `/status` | What is running, who is online and how to join |
+| `/start`, `/stop` | Start a saved world, or save and stop. Stopping asks first if people are playing |
+| `/world create`, `/world list` | Create a world in a pop-up, or browse saved ones |
+| `/password` | Set or clear a world's password in a private pop-up |
+| `/mods set`, `/mods list` | Choose a tModLoader world's mods by Workshop ID or link, or list them |
+| `/backup` | Back up a world |
+| `/restore`, `/update` | Put a backup back, or update one server type. Owner only |
+
+The owner is whoever owns the Discord server, unless `DISCORD_OWNER_ID` says otherwise. The owner needs the role too.
+
+## Command line
 
 | Command | What it does |
 | --- | --- |
@@ -52,8 +79,11 @@ Starting, stopping and updating refuse to interrupt people who are playing unles
 ## Security
 
 `.env` and the data folder are ignored by git. World passwords are stored in plain text in the data folder, because the
-Terraria server needs them that way. The manager container controls Docker, which is as powerful as root, so it runs only
-while a command is running and listens on no port.
+Terraria server needs them that way.
+
+Only the manager can control Docker, which is as powerful as root. The bot has no Docker access. It asks the manager for
+a fixed list of actions over a private network, using a token that `setup.sh` generates. Neither one publishes a port.
+The game servers sit on a network of their own, because mods are other people's code.
 
 ## Develop
 

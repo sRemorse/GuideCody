@@ -10,6 +10,8 @@ x-server: &server
     - "${GAME_PORT:-7777}:7777"
   volumes:
     - "${DATA_DIR:-./data}:/data"
+  # Kept away from the bot and the service, because mods are other people's code.
+  networks: [games]
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   logging:
@@ -28,11 +30,12 @@ services:
     container_name: guide-cody-tmodloader
     build: { context: ., dockerfile: servers/tmodloader/Dockerfile }
 
-  # Run on demand by the guidecody command. The only container that can reach Docker.
-  manager:
+  # Run on demand by the guidecody command.
+  manager: &manager
+    image: guide-cody-manager
     profiles: [manager]
     build: { context: ., dockerfile: manager/Dockerfile }
-    environment:
+    environment: &manager-env
       PUID: "${PUID:-1000}"
       PGID: "${PGID:-1000}"
       GAME_PORT: "${GAME_PORT:-7777}"
@@ -43,3 +46,42 @@ services:
     volumes:
       - "${DATA_DIR:-./data}:/data"
       - /var/run/docker.sock:/var/run/docker.sock
+
+  # The same manager, waiting for the bot. Publishes no port and needs a shared token.
+  service:
+    <<: *manager
+    container_name: guide-cody-service
+    profiles: [bot]
+    command: [serve]
+    restart: unless-stopped
+    environment:
+      <<: *manager-env
+      MANAGER_TOKEN: "${MANAGER_TOKEN:-}"
+    networks: [default, control]
+
+  bot:
+    container_name: guide-cody-bot
+    profiles: [bot]
+    build: { context: ., dockerfile: bot/Dockerfile }
+    restart: unless-stopped
+    depends_on: [service]
+    environment:
+      DISCORD_TOKEN: "${DISCORD_TOKEN:-}"
+      DISCORD_GUILD_ID: "${DISCORD_GUILD_ID:-}"
+      DISCORD_ROLE_ID: "${DISCORD_ROLE_ID:-}"
+      DISCORD_OWNER_ID: "${DISCORD_OWNER_ID:-}"
+      MANAGER_TOKEN: "${MANAGER_TOKEN:-}"
+      MANAGER_URL: http://service:8080
+    volumes:
+      - bot-state:/state
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [default, control]
+
+networks:
+  games:
+  control:
+    internal: true
+
+volumes:
+  bot-state:

@@ -1,0 +1,119 @@
+"""A small JSON service so the bot can use Guide Cody without any access to Docker."""
+
+import hmac
+import json
+import os
+import sys
+import traceback
+from dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from guidecody import GuideCodyError, PlayersOnline
+from guidecody.core import GuideCody
+from guidecody.runtimes import display_version
+
+PORT = 8080
+
+
+class Methods:
+    """The only things the bot can ask for. Each public method is one request."""
+
+    def __init__(self, cody: GuideCody):
+        self._cody = cody
+
+    def status(self):
+        return self._cody.status()
+
+    def worlds(self):
+        return [asdict(world) for world in self._cody.store.all()]
+
+    def world(self, name: str):
+        return asdict(self._cody.store.get(name))
+
+    def versions(self):
+        states = {f: self._cody.runtimes.state(f).current for f in ("vanilla", "tmodloader")}
+        return {f: display_version(f, version) for f, version in states.items()}
+
+    def create(self, name: str, flavour: str, size: str, difficulty: str, seed: str = ""):
+        return asdict(self._cody.create(name, flavour, size, difficulty, seed))
+
+    def start(self, name: str, force: bool = False):
+        return asdict(self._cody.start(name, force))
+
+    def stop(self, force: bool = False):
+        return asdict(self._cody.stop(force))
+
+    def password(self, name: str, password: str):
+        return {"restart_needed": self._cody.set_password(name, password)}
+
+    def mods(self, name: str, ids: str):
+        names, restart = self._cody.set_mods(name, ids)
+        return {"mods": names, "restart_needed": restart}
+
+    def backup(self, name: str):
+        return self._cody.backup(name).removesuffix(".tar.gz")
+
+    def backups(self, name: str):
+        store = self._cody.store
+        return [path.name.removesuffix(".tar.gz") for path in store.backups(store.get(name))]
+
+    def restore(self, name: str, backup: str = ""):
+        return self._cody.restore(name, backup).removesuffix(".tar.gz")
+
+    def update(self, flavour: str, version: str = "", force: bool = False):
+        return self._cody.update(flavour, version, force)
+
+
+def answer(methods: Methods, name: str, arguments: dict) -> tuple[int, dict]:
+    method = None if name.startswith("_") else getattr(methods, name, None)
+    if method is None:
+        return 404, {"error": "Unknown request."}
+    try:
+        return 200, {"result": method(**arguments)}
+    except PlayersOnline as error:
+        return 409, {"error": str(error), "players": error.players}
+    except GuideCodyError as error:
+        return 400, {"error": str(error)}
+    except Exception:
+        traceback.print_exc()
+        return 500, {"error": "Something went wrong. The service log has the details."}
+
+
+def make_server(cody: GuideCody, token: str, address: tuple[str, int]) -> ThreadingHTTPServer:
+    methods = Methods(cody)
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            given = self.headers.get("Authorization", "").encode()
+            if not hmac.compare_digest(given, f"Bearer {token}".encode()):
+                return self.reply(401, {"error": "Wrong or missing token."})
+            try:
+                arguments = json.loads(self.rfile.read(min(int(self.headers["Content-Length"]), 65536)))
+                if not isinstance(arguments, dict):
+                    raise TypeError
+            except (TypeError, ValueError):
+                return self.reply(400, {"error": "Bad request."})
+            self.reply(*answer(methods, self.path.strip("/"), arguments))
+
+        def reply(self, code: int, body: dict):
+            data = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, text, *args):
+            sys.stderr.write(f"service: {text % args}\n")
+
+    server = ThreadingHTTPServer(address, Handler)
+    server.daemon_threads = True
+    return server
+
+
+def serve(cody: GuideCody) -> None:
+    token = os.environ.get("MANAGER_TOKEN", "")
+    if len(token) < 32:
+        raise GuideCodyError("MANAGER_TOKEN is missing or too short. Run setup.sh to create one.")
+    print(f"Listening on {PORT}")
+    make_server(cody, token, ("", PORT)).serve_forever()

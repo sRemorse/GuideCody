@@ -2,8 +2,9 @@ import argparse
 import getpass
 import sys
 
-from guidecody import GuideCodyError
+from guidecody import GuideCodyError, PlayersOnline
 from guidecody.core import GuideCody
+from guidecody.service import serve
 from guidecody.worlds import DIFFICULTIES, FLAVOURS, SIZES
 
 
@@ -40,6 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument("flavour", choices=FLAVOURS)
     update.add_argument("version", nargs="?", default="")
     update.add_argument("--if-missing", action="store_true", help="do nothing if one is installed")
+    add("serve", "answer the Discord bot; compose runs this")
     return parser
 
 
@@ -96,6 +98,8 @@ def run(args: argparse.Namespace, cody: GuideCody) -> None:
                 print(path.name.removesuffix(".tar.gz"))
         case "restore":
             print(f"Restored {cody.restore(args.world, args.backup)}")
+        case "serve":
+            serve(cody)
         case "update":
             if args.if_missing and cody.runtimes.state(args.flavour).current:
                 print(f"{args.flavour} is already installed.")
@@ -107,6 +111,9 @@ def main() -> int:
     args = build_parser().parse_args()
     try:
         run(args, GuideCody())
+    except PlayersOnline as error:
+        print(f"{error} Use --force to go ahead anyway.", file=sys.stderr)
+        return 1
     except GuideCodyError as error:
         print(error, file=sys.stderr)
         return 1

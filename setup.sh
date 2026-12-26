@@ -17,7 +17,14 @@ if ! command -v docker >/dev/null; then
   sh "$installer"
   rm -f "$installer"
 fi
-docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 is missing (package docker-compose-plugin)"
+if ! docker compose version >/dev/null 2>&1 || ! docker buildx version >/dev/null 2>&1; then
+  say "Installing Docker Compose"
+  command -v apt-get >/dev/null || fail "install Docker Compose v2 and buildx, then run this again"
+  apt-get update -q
+  # Docker's own packages first, then Ubuntu's.
+  apt-get install -yq docker-compose-plugin docker-buildx-plugin \
+    || apt-get install -yq docker-compose-v2 docker-buildx
+fi
 docker info >/dev/null 2>&1 || fail "Docker isn't running"
 
 if [[ ! -f .env ]]; then
@@ -35,8 +42,22 @@ if [[ ! -f .env ]]; then
   fi
 fi
 
+setting() { sed -n "s/^$1=//p" .env | tail -1; }
+
+# Settings added in later versions, so an existing .env keeps working.
+while IFS= read -r line; do
+  grep -q "^${line%%=*}=" .env || echo "$line" >> .env
+done < <(grep -E '^[A-Z_]+=' .env.example)
+
+if [[ -z "$(setting MANAGER_TOKEN)" ]]; then
+  sed -i "s/^MANAGER_TOKEN=.*/MANAGER_TOKEN=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')/" .env
+fi
+
+profiles=(--profile servers --profile manager)
+[[ -z "$(setting DISCORD_TOKEN)" ]] || profiles+=(--profile bot)
+
 say "Building"
-docker compose --profile servers --profile manager build
+docker compose "${profiles[@]}" build
 
 if [[ -n "$(docker ps -q --filter name='^guide-cody-(vanilla|tmodloader)$')" ]]; then
   echo "A game server is running, so its container was left alone. Stop it and run setup.sh again to update it."
@@ -58,6 +79,14 @@ say "Installing the game servers"
 for flavour in vanilla tmodloader; do
   guidecody update "$flavour" --if-missing
 done
+
+if [[ -n "$(setting DISCORD_TOKEN)" ]]; then
+  say "Starting the Discord bot"
+  docker compose --profile bot up -d
+else
+  say "The Discord bot is off"
+  echo "Fill in the DISCORD_ settings in .env and run setup.sh again to turn it on."
+fi
 
 say "Done"
 echo "Create a world:  guidecody create \"My World\""

@@ -8,7 +8,7 @@ import time
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
-from guidecody import GuideCodyError
+from guidecody import GuideCodyError, PlayersOnline
 from guidecody.mods import Mods
 from guidecody.runtimes import Runtimes, display_version, normalise_version
 from guidecody.servers import Server, connect
@@ -173,7 +173,7 @@ class GuideCody:
             return
         players = server.players()
         if players:
-            raise GuideCodyError(f"People are playing: {', '.join(players)}. Use --force to go ahead anyway.")
+            raise PlayersOnline(players)
 
     def _save_now(self, server: Server) -> None:
         # The last thing each server says while saving.

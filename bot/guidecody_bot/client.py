@@ -1,0 +1,196 @@
+import json
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+
+import discord
+from discord import app_commands
+from discord.ext import tasks
+
+from guidecody_bot import ui
+from guidecody_bot.access import check, is_owner
+from guidecody_bot.manager import Manager, ManagerError
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Config:
+    guild_id: int
+    role_id: int
+    owner_id: int = 0
+    state: Path = Path("/state")
+
+
+class Tree(app_commands.CommandTree):
+    async def interaction_check(self, interaction):
+        return await check(interaction)
+
+    async def on_error(self, interaction, error):
+        if isinstance(error, app_commands.CheckFailure):
+            return await ui.say(interaction, ui.Card("Only the server's owner can do that.", ui.RED))
+        await ui.report(interaction, error)
+
+
+class GuideCodyBot(discord.Client):
+    def __init__(self, config: Config, manager: Manager):
+        # Guilds is the only intent needed, and isn't a privileged one.
+        super().__init__(intents=discord.Intents(guilds=True),
+                         allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True))
+        self.config, self.manager = config, manager
+        self.tree = Tree(self)
+        self._shown = ""
+        add_commands(self.tree)
+
+    async def setup_hook(self):
+        self.add_view(ui.Panel())
+        guild = discord.Object(self.config.guild_id)
+        # Commands exist only in this one server, never globally.
+        self.tree.copy_global_to(guild=guild)
+        await self.tree.sync(guild=guild)
+        self.keep_panel_fresh.start()
+
+    async def close(self):
+        await self.manager.close()
+        await super().close()
+
+    async def on_ready(self):
+        log.info("Signed in as %s", self.user)
+        for guild in self.guilds:
+            await self.on_guild_join(guild)
+
+    async def on_guild_join(self, guild):
+        if guild.id != self.config.guild_id:
+            log.warning("Leaving a server this bot isn't set up for: %s", guild.id)
+            await guild.leave()
+
+    # The panel
+
+    @property
+    def panel_file(self) -> Path:
+        return self.config.state / "panel.json"
+
+    def remember_panel(self, message: discord.Message) -> None:
+        self.panel_file.write_text(json.dumps({"channel": message.channel.id, "message": message.id}))
+        self._shown = ""
+
+    async def refresh_panel(self) -> None:
+        """Update the panel message if there is one. Never lets a problem reach the caller."""
+        if not self.panel_file.exists():
+            return
+        try:
+            text, colour = ui.status_text(await self.manager.call("status"))
+        except ManagerError as error:
+            text, colour = f"## Guide Cody\n{error}", ui.RED
+        if text == self._shown:
+            return
+        place = json.loads(self.panel_file.read_text())
+        message = self.get_partial_messageable(place["channel"]).get_partial_message(place["message"])
+        try:
+            await message.edit(view=ui.Panel(text, colour))
+            self._shown = text
+        except discord.NotFound:
+            self.panel_file.unlink(missing_ok=True)
+        except discord.HTTPException:
+            log.warning("Couldn't update the panel", exc_info=True)
+
+    @tasks.loop(minutes=1)
+    async def keep_panel_fresh(self):
+        await self.refresh_panel()
+
+    @keep_panel_fresh.before_loop
+    async def wait_for_discord(self):
+        await self.wait_until_ready()
+
+
+async def world_names(interaction, current: str):
+    if not await check(interaction):
+        return []
+    worlds = await interaction.client.manager.call("worlds")
+    return [app_commands.Choice(name=f"{w['name']} ({ui.TYPES[w['flavour']]})", value=w["slug"])
+            for w in worlds if current.lower() in w["name"].lower()][:25]
+
+
+async def backup_names(interaction, current: str):
+    if not await check(interaction) or not interaction.namespace.world:
+        return []
+    names = await interaction.client.manager.call("backups", name=interaction.namespace.world)
+    return [app_commands.Choice(name=n, value=n) for n in names if current in n][:25]
+
+
+def add_commands(tree: Tree) -> None:
+    owner_only = app_commands.check(is_owner)
+    pick = app_commands.autocomplete(world=world_names)
+
+    @tree.command(description="Post the control panel in this channel")
+    async def panel(interaction: discord.Interaction):
+        await interaction.response.defer()
+        message = await interaction.followup.send(
+            view=ui.Panel(*ui.status_text(await interaction.client.manager.call("status"))), wait=True)
+        interaction.client.remember_panel(message)
+
+    @tree.command(description="See what is running and how to join")
+    async def status(interaction: discord.Interaction):
+        await ui.show_status(interaction)
+
+    @tree.command(description="Start a world")
+    @pick
+    async def start(interaction: discord.Interaction, world: str):
+        await ui.start_world(interaction, world)
+
+    @tree.command(description="Save and stop the running world")
+    async def stop(interaction: discord.Interaction):
+        await ui.stop_world(interaction)
+
+    @tree.command(description="Set or clear a world's password")
+    @pick
+    async def password(interaction: discord.Interaction, world: str):
+        await ui.open_password(interaction, world)
+
+    @tree.command(description="Back up a world now")
+    @pick
+    async def backup(interaction: discord.Interaction, world: str):
+        await ui.back_up(interaction, world)
+
+    @tree.command(description="Put a backup back (owner only)")
+    @app_commands.autocomplete(world=world_names, backup=backup_names)
+    @app_commands.describe(backup="The newest one if you leave this out")
+    @owner_only
+    async def restore(interaction: discord.Interaction, world: str, backup: str = ""):
+        used = await ui.work(interaction, "### Restoring a backup…", "restore", name=world, backup=backup)
+        if used:
+            await ui.announce(interaction, f"### Restored {ui.esc(world)}\nFrom `{used}`.", ui.GREEN)
+
+    @tree.command(description="Update one server type (owner only)")
+    @app_commands.choices(server=[app_commands.Choice(name=n, value=v) for v, n in ui.TYPES.items()])
+    @app_commands.describe(version="The latest one if you leave this out, otherwise e.g. 1.4.6.2 or v2026.10.3.1")
+    @owner_only
+    async def update(interaction: discord.Interaction, server: str, version: str = ""):
+        result = await ui.work(interaction, f"### Updating {ui.TYPES[server]}…", "update",
+                               flavour=server, version=version)
+        if result:
+            await ui.announce(interaction, ui.esc(result), ui.GREEN)
+
+    world_group = app_commands.Group(name="world", description="Create and browse worlds")
+    mods_group = app_commands.Group(name="mods", description="Mods for tModLoader worlds")
+
+    @world_group.command(name="create", description="Create a new world")
+    async def world_create(interaction: discord.Interaction):
+        await ui.open_new_world(interaction)
+
+    @world_group.command(name="list", description="Browse saved worlds")
+    async def world_list(interaction: discord.Interaction):
+        await ui.pick_world(interaction)
+
+    @mods_group.command(name="set", description="Choose a world's mods by Steam Workshop ID")
+    @pick
+    async def mods_set(interaction: discord.Interaction, world: str):
+        await ui.open_mods(interaction, world)
+
+    @mods_group.command(name="list", description="See a world's mods, with links to install them")
+    @pick
+    async def mods_list(interaction: discord.Interaction, world: str):
+        await ui.list_mods(interaction, world)
+
+    tree.add_command(world_group)
+    tree.add_command(mods_group)
