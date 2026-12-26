@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import struct
 import zipfile
 import zlib
@@ -185,6 +186,16 @@ def test_status_tells_a_restart_by_docker_from_our_own(cody):
     cody.stop()
     cody.start("home")
     assert cody.status()["unplanned"] is False
+
+
+def test_status_shows_saves_made_since_the_start(cody):
+    cody.create("Home", "vanilla")
+    cody.start("home")
+    file, started = cody.store.world_file(cody.store.get("home")), cody.server("vanilla").started.timestamp()
+    os.utime(file, (started - 60, started - 60))
+    assert cody.status()["saved_at"] is None
+    os.utime(file, (started + 600, started + 600))
+    assert cody.status()["saved_at"] == started + 600
 
 
 def test_start_updates_mods_and_says_which(cody, monkeypatch):

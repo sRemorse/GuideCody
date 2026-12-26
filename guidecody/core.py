@@ -78,10 +78,15 @@ class GuideCody:
         started = server.started_at()
         # Missing for a moment while Guide Cody itself starts the server.
         marker = self.settings.run / world.flavour / "started"
+        file = self.store.world_file(world)
+        saved = file.stat().st_mtime if file.exists() else 0
         return {"running": True, "unplanned": marker.exists() and marker.read_text() != started.isoformat(),
                 "world": world.name, "flavour": world.flavour,
                 "version": display_version(world.flavour, version), "players": players,
-                "started_at": int(started.timestamp()), "max_players": world.max_players,
+                "started_at": int(started.timestamp()),
+                # An older file is from the last time it ran, or from an import.
+                "saved_at": int(saved) if saved > started.timestamp() else None,
+                "max_players": world.max_players,
                 "address": self.settings.address,
                 "port": self.settings.port, "password": bool(world.password)}
 

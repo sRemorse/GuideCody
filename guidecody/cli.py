@@ -1,6 +1,7 @@
 import argparse
 import getpass
 import sys
+from datetime import UTC, datetime
 
 from guidecody import GuideCodyError, PlayersOnline
 from guidecody.core import GuideCody
@@ -79,6 +80,8 @@ def run(args: argparse.Namespace, cody: GuideCody) -> None:
             else:
                 who = f": {', '.join(s['players'])}" if s["players"] else ""
                 print(f"{len(s['players'])}/{s['max_players']} players online{who}")
+            if s["saved_at"]:
+                print(f"Last saved: {datetime.fromtimestamp(s['saved_at'], UTC):%H:%M} UTC")
             print(f"Join: {s['address'] or 'this machine'} port {s['port']}"
                   + (", password needed" if s["password"] else ", no password"))
         case "health":

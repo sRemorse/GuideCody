@@ -42,7 +42,7 @@ panel. These commands do the same things:
 
 | Command | What it does |
 | --- | --- |
-| `/status` | What is running, who is online and how to join |
+| `/status` | What is running, who is online, how to join and when the world was last saved |
 | `/health` | CPU, memory, disk space, and the size of the worlds and backups |
 | `/start`, `/stop` | Start a saved world, or save and stop. Stopping asks first if people are playing |
 | `/world create`, `/world list` | Create a world in a pop-up, or browse saved ones |
@@ -52,7 +52,7 @@ panel. These commands do the same things:
 | `/mods set`, `/mods list` | Choose a tModLoader world's mods by Workshop ID or link, or list them |
 | `/mods copy` | Use the same mods as another world |
 | `/mods storage-key` | Magic Storage's admin key, after typing `/msreqop` in the game. Owner only |
-| `/backup` | Back up a world |
+| `/backup` | Back up a world. If it is running, it is saved first |
 | `/news` | Post crashes and mod updates in this channel. Owner only |
 | `/restore`, `/update` | Put a backup back, also of a deleted world, or update one server type. Owner only |
 

@@ -414,7 +414,7 @@ async def test_status_embed_shows_how_to_join(bot, cody):
     await new_world(bot, "Home")
     who = await run(bot, "start", world="home")
     for part in ("🟢 Home", "Port: `7777`", "Password: 🔓 None", "Players · 0/8: Nobody online",
-                 "Vanilla 1.4.6.1 · started <t:", "Asked for by Bea"):
+                 "Vanilla 1.4.6.1 · started <t:", "Last saved at <t:", "Asked for by Bea"):
         assert part in who.text
 
 

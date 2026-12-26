@@ -117,9 +117,12 @@ def status_embed(status: dict) -> GuideEmbed:
         return GuideEmbed(f"{esc(status['world'])} is starting", "It can't be joined yet.", BUSY)
     online = status["players"]
     # Discord fits three short fields on a row, then gives the players a full row of their own.
+    about = f"{TYPES[status['flavour']]} {status['version']} · started <t:{status['started_at']}:R>"
+    if status["saved_at"]:
+        # A clock time stays true on a message that is never updated.
+        about += f"\nLast saved at <t:{status['saved_at']}:t>"
     embed = GuideEmbed(
-        esc(status["world"]),
-        f"{TYPES[status['flavour']]} {status['version']} · started <t:{status['started_at']}:R>", OK,
+        esc(status["world"]), about, OK,
         {"Address": f"`{status['address'] or 'ask the host'}`", "Port": f"`{status['port']}`",
          "Password": "🔒 Needed" if status["password"] else "🔓 None"})
     return embed.add_field(name=f"Players · {len(online)}/{status['max_players']}",
