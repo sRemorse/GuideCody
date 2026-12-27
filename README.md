@@ -7,6 +7,8 @@ Host a Terraria server at home and let your friends run it from Discord. Guide C
 [tModLoader](https://github.com/tModLoader/tModLoader) worlds on one Linux machine and starts whichever one you want to
 play, using Docker.
 
+![The control panel in Discord, showing a running world, how to join and who is online](docs/panel.png)
+
 > [!IMPORTANT]
 > **Only one Terraria server runs at a time, on one address and one port.** You can save as many worlds as you like, but
 > starting one stops the other. See [Limits](#limits).
@@ -94,6 +96,8 @@ Anyone with the token can control your bot, so never share it or commit it.
 5. Start it. The first start builds the world, so it takes longer.
 
 `/status` shows the address, the port and who is online.
+
+<img src="docs/new-world.png" alt="The New world pop-up, with name, type, size and difficulty" width="320">
 
 ## Discord commands
 
