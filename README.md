@@ -169,7 +169,7 @@ Starting, stopping and updating refuse to interrupt players unless you add `--fo
 
 A mod's Workshop ID is the number at the end of its Steam Workshop link. Give `/mods set` the IDs or the links.
 
-- **Add required mods too.** If one is missing, the world won't start, and the bot tells you what didn't load.
+- **Add required mods too.** If one is missing, the list isn't saved, and the bot names what to add.
 - **Friends need tModLoader**, which is free on Steam for anyone who owns Terraria. When they join with missing or
   different mods, it offers them the server's.
 - **Change mods with care.** Removing a mod turns its items and blocks into placeholders. A new mod usually won't add
@@ -232,7 +232,8 @@ Settings are in `.env`. After changing any, run `sudo ./setup.sh` again.
 | `DISCORD_OWNER_ID` | | Who may use the owner-only commands, if not the Discord server's owner |
 | `MANAGER_TOKEN` | | Shared secret for the bot. `setup.sh` fills it in |
 
-A new `GAME_PORT` only applies if no world is running when you run `setup.sh`.
+Stop the running world before changing `GAME_PORT`, `DATA_DIR`, `PUID` or `PGID`. To change `DATA_DIR`, also move the
+old folder's contents to the new place yourself before running `setup.sh`.
 
 ## Troubleshooting
 
@@ -240,7 +241,7 @@ A new `GAME_PORT` only applies if no world is running when you run `setup.sh`.
 | --- | --- |
 | Friends can't connect | Check that TCP port 7777 is forwarded, and that the address leads to your home and not to a web proxy |
 | The game says the versions differ | Update the server. Vanilla and tModLoader follow different Terraria versions, so also check that they opened the right game |
-| A modded world won't start | Read the bot's answer, which names the mods that didn't load. A required mod may be missing |
+| A modded world won't start | Read the bot's answer, which names the mods that didn't load. They may not support your tModLoader version yet |
 | The bot's commands don't show up | Restart Discord, and check the IDs in `.env` |
 | The bot says you don't have the role | Give yourself the role too. Owning the server isn't enough |
 | Something else | Run `docker logs` with `guide-cody-bot`, `guide-cody-service`, `guide-cody-vanilla` or `guide-cody-tmodloader` |
