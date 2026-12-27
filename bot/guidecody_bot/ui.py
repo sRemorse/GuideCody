@@ -7,7 +7,7 @@ import discord
 from discord import ui
 
 from guidecody_bot.access import check, is_owner
-from guidecody_bot.embeds import ASK, BUSY, FAILED, IDLE, INFO, OK, GuideEmbed, Style, esc
+from guidecody_bot.embeds import ASK, BUSY, FAILED, IDLE, INFO, OK, GuideEmbed, esc
 from guidecody_bot.manager import ManagerError, PlayersOnline
 from guidecody_bot.news import mods_updated
 
@@ -122,7 +122,7 @@ def status_embed(status: dict) -> GuideEmbed:
         # A clock time stays true on a message that is never updated.
         about += f"\nLast saved at <t:{status['saved_at']}:t>"
     embed = GuideEmbed(
-        esc(status["world"]), about, OK,
+        f"{esc(status['world'])} is running", about, OK,
         {"Address": f"`{status['address'] or 'ask the host'}`", "Port": f"`{status['port']}`",
          "Password": "🔒 Needed" if status["password"] else "🔓 None"})
     return embed.add_field(name=f"Players · {len(online)}/{status['max_players']}",
@@ -236,7 +236,7 @@ async def show_world(interaction, name: str) -> None:
     await say(interaction, world_card(world))
 
 
-def world_card(world: dict, title: str = "", style: Style = INFO, note: str = "") -> Card:
+def world_card(world: dict, title: str = "", colour: int = INFO, note: str = "") -> Card:
     slug = world["slug"]
     kind = f"{TYPES[world['flavour']]} · {world['size'].title()} · {world['difficulty'].title()}"
     fields = {"Last played": last_played(world) or "Never", "Password": "🔒 Set" if world["password"] else "🔓 None"}
@@ -249,7 +249,7 @@ def world_card(world: dict, title: str = "", style: Style = INFO, note: str = ""
             buttons.append(Do("Copy mods", lambda i: copy_mods(i, slug)))
     buttons.append(Do("Back up", lambda i: back_up(i, slug)))
     body = f"{kind}\n\n{note}" if note else kind
-    return Card(GuideEmbed(title or esc(world["name"]), body, style, fields), *buttons)
+    return Card(GuideEmbed(title or esc(world["name"]), body, colour, fields), *buttons)
 
 
 async def back_up(interaction, name: str) -> None:
@@ -261,7 +261,7 @@ async def back_up(interaction, name: str) -> None:
 async def save_world(interaction) -> None:
     await interaction.response.defer(ephemeral=True)
     name = await interaction.client.manager.call("save")
-    await say(interaction, Card(GuideEmbed(f"Saved {esc(name)}", style=OK)))
+    await say(interaction, Card(GuideEmbed(f"Saved {esc(name)}", colour=OK)))
     await interaction.client.refresh()
 
 
@@ -269,14 +269,14 @@ async def game_time(interaction, to: str) -> None:
     await interaction.response.defer(ephemeral=not to)
     clock = await interaction.client.manager.call("game_time", to=to)
     if to:
-        return await announce(interaction, GuideEmbed(f"It's now {to} in the game", style=OK))
+        return await announce(interaction, GuideEmbed(f"It's now {to} in the game", colour=OK))
     await say(interaction, Card(GuideEmbed(f"It's {clock} in the game")))
 
 
 async def settle_water(interaction) -> None:
     await interaction.response.defer()
     await interaction.client.manager.call("settle")
-    await announce(interaction, GuideEmbed("The water is settling", style=OK))
+    await announce(interaction, GuideEmbed("The water is settling", colour=OK))
 
 
 async def say_in_game(interaction, text: str) -> None:
@@ -289,7 +289,7 @@ async def pick_player_to_kick(interaction) -> None:
     await interaction.response.defer(ephemeral=True)
     status = await interaction.client.manager.call("status")
     if not status["running"] or not status["players"]:
-        return await say(interaction, Card(GuideEmbed("Nobody is online", style=IDLE)))
+        return await say(interaction, Card(GuideEmbed("Nobody is online", colour=IDLE)))
 
     async def kick(press, player):
         if not is_owner(press):
@@ -314,7 +314,7 @@ async def set_news(interaction, on: bool) -> None:
         except discord.Forbidden:
             raise ManagerError("I'm not allowed to post in this channel. Give me Send Messages here.") from None
     interaction.client.news.post_in(interaction.channel_id if on else 0)
-    await say(interaction, Card(GuideEmbed("News is on" if on else "News is off", style=OK if on else IDLE)))
+    await say(interaction, Card(GuideEmbed("News is on" if on else "News is off", colour=OK if on else IDLE)))
 
 
 async def ask_to_delete(interaction, name: str) -> None:
@@ -347,7 +347,7 @@ async def copy_mods(interaction, name: str) -> None:
     options = [discord.SelectOption(label=w["name"], value=w["slug"], description=f"{len(w['mods'])} mods")
                for w in sources[:25]]
     menu = Menu("Copy from", options, lambda i, chosen: change_mods(i, target["slug"], mods[chosen]))
-    ask = GuideEmbed(f"Copy mods to {esc(target['name'])}", "This replaces its whole list.")
+    ask = GuideEmbed(f"Copy mods to {esc(target['name'])}", "This replaces its whole list.", ASK)
     await say(interaction, Card(ask, menu))
 
 

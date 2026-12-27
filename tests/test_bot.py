@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import discord
 import pytest
-from guidecody_bot import ui
+from guidecody_bot import embeds, ui
 from guidecody_bot.client import Config, GuideCodyBot
 from guidecody_bot.embeds import GuideEmbed, clip
 from guidecody_bot.manager import Manager, ManagerError
@@ -183,7 +183,7 @@ async def test_starting_is_one_public_message_that_turns_into_the_result(bot):
     await new_world(bot, "Home")
     who = await run(bot, "start", world="home")
     assert [private for _, private, _ in who.seen] == [False]
-    assert who.edits == 1 and "🟢 Home" in who.text and "Starting" not in who.text
+    assert who.edits == 1 and "Home is running" in who.text and "Starting" not in who.text
 
 
 async def test_changing_mods_of_an_existing_world_warns_first(bot, cody, monkeypatch):
@@ -262,9 +262,9 @@ async def test_news_tells_a_crash_once_and_when_it_is_over(tmp_path):
 
     assert look(1, True) == []  # The first look has nothing to compare with.
     news = News(tmp_path / "news.json")  # The bot restarted, perhaps along with the machine.
-    assert look(2, True, None) == ["🔴 Home went down"]
+    assert look(2, True, None) == ["Home went down"]
     assert look(3, True, None) == []  # Once is enough while it keeps crashing.
-    assert look(3, True) == ["🟢 Home is back"]
+    assert look(3, True) == ["Home is back"]
     assert look(3, True) == []
     assert look(4) == look(5, world="Other") == []  # Someone restarted it, then switched worlds.
     assert news.compare({"running": False}) == []
@@ -288,7 +288,7 @@ async def test_news_is_posted_where_the_owner_asked(bot, cody, monkeypatch):
     who = await run(bot, "news", Recorder(bot, user_id=OWNER))
     assert "News is on" in who.text and "Server news" in who.text
     await crash()
-    assert posts == ["🔴 Home went down", "🟢 Home is back"]
+    assert posts == ["Home went down", "Home is back"]
     await run(bot, "news", Recorder(bot, user_id=OWNER), on=False)
     await crash()
     assert len(posts) == 2
@@ -312,7 +312,7 @@ async def test_a_start_posts_mod_updates_only_when_there_are_some(bot, cody, mon
     assert posts == []
     monkeypatch.setattr(cody.mods, "download", lambda ids: install_mod(cody, "1000001", "One", [], version="2.0"))
     await run(bot, "start", world="modded")
-    assert [p.title for p in posts] == ["🌳 Mods updated on Modded"] and "One: 1.0 to 2.0" in posts[0].description
+    assert [p.title for p in posts] == ["Mods updated on Modded"] and "One: 1.0 to 2.0" in posts[0].description
 
 
 async def test_copying_mods_from_another_world(bot, cody, monkeypatch):
@@ -442,10 +442,16 @@ async def test_long_lists_fit_and_never_split_a_line(bot):
     assert shown[-1] == "…" and all(line in lines for line in shown[:-1])
 
 
+def test_each_colour_means_one_thing():
+    colours = [embeds.OK, embeds.INFO, embeds.BUSY, embeds.ASK, embeds.FAILED, embeds.IDLE]
+    assert len(set(colours)) == len(colours)
+    assert GuideEmbed("Done", colour=embeds.OK).title == "Done"
+
+
 async def test_status_embed_shows_how_to_join(bot, cody):
     await new_world(bot, "Home")
     who = await run(bot, "start", world="home")
-    for part in ("🟢 Home", "Port: `7777`", "Password: 🔓 None", "Players · 0/8: Nobody online",
+    for part in ("Home is running", "Port: `7777`", "Password: 🔓 None", "Players · 0/8: Nobody online",
                  "Vanilla 1.4.6.1 · started <t:", "Last saved at <t:", "Asked for by Bea"):
         assert part in who.text
 
@@ -489,5 +495,5 @@ async def test_panel_is_posted_remembered_and_kept_current(bot, cody, monkeypatc
     await new_world(bot, "Home")
     await run(bot, "start", world="home")
     await run(bot, "stop")
-    assert edits == [("⚪ Nothing is running", True), ("🟢 Home", False), ("⚪ Nothing is running", True)]
+    assert edits == [("Nothing is running", True), ("Home is running", False), ("Nothing is running", True)]
     assert "**Home**" in bot._shown.description and "every minute" in bot._shown.footer.text
