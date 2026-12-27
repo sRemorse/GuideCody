@@ -366,14 +366,14 @@ async def test_kicking_is_owner_only_and_picks_from_who_is_online(bot, cody, mon
     await new_world(bot, "Home")
     await run(bot, "start", world="home")
     assert "Nobody is online" in (await run(bot, "kick", Recorder(bot, user_id=OWNER))).text
-    cody.server("vanilla").online = ["Ryan", "Red Potion"]
+    cody.server("vanilla").online = ["Alex", "Red Potion"]
     assert "Only the server's owner" in (await run(bot, "kick")).text
     who = await run(bot, "kick", Recorder(bot, user_id=OWNER))
     menu = next(item for item in who.seen[-1][2].children if isinstance(item, ui.Menu))
-    assert [option.label for option in menu.options] == ["Ryan", "Red Potion"]
+    assert [option.label for option in menu.options] == ["Alex", "Red Potion"]
     done = Recorder(bot, user_id=OWNER, pressed=True)
     await menu.action(done, "Red Potion")
-    assert "Kicked Red Potion" in done.text and cody.server("vanilla").online == ["Ryan"]
+    assert "Kicked Red Potion" in done.text and cody.server("vanilla").online == ["Alex"]
 
 
 async def test_storage_key_is_private_and_owner_only(bot, cody):
@@ -461,7 +461,7 @@ async def test_activity_shows_the_world_and_player_count(bot, cody, monkeypatch)
     await bot.refresh()
     await new_world(bot, "Home")
     await run(bot, "start", world="home")
-    cody.server("vanilla").online = ["Ryan", "Bea"]
+    cody.server("vanilla").online = ["Alex", "Bea"]
     await bot.refresh()
     assert shown == ["No server running", "Home: 0/8 players", "Home: 2/8 players"]
 
