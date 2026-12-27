@@ -4,7 +4,7 @@ import sys
 from datetime import UTC, datetime
 
 from guidecody import GuideCodyError, PlayersOnline
-from guidecody.core import GuideCody
+from guidecody.core import TIMES, GuideCody
 from guidecody.service import serve
 from guidecody.worlds import DIFFICULTIES, FLAVOURS, SIZES, slug_of
 
@@ -34,6 +34,11 @@ def build_parser() -> argparse.ArgumentParser:
     imported.add_argument("name", nargs="?", default="", help="its own name if you leave this out")
     add("start", "start a world, stopping any other", world=True, force=True)
     add("stop", "save and stop", force=True)
+    add("save", "save the running world")
+    add("time", "show the time in the game, or change it").add_argument("to", nargs="?", choices=TIMES)
+    add("settle", "make water in the running world settle")
+    add("say", "send a message to everyone in the game").add_argument("text", nargs="+")
+    add("kick", "disconnect a player").add_argument("player")
     add("password", "set or clear a world's password; asks for it", world=True)
     mods = add("mods", "show a world's mods, or replace the list", world=True)
     mods.add_argument("ids", nargs="*", help="Steam Workshop IDs or links")
@@ -129,6 +134,19 @@ def run(args: argparse.Namespace, cody: GuideCody) -> None:
                 names = dict.fromkeys(cody.store.get(args.world).mods, "")
             for mod_id, name in names.items():
                 print(f"{name or 'Mod'}: https://steamcommunity.com/sharedfiles/filedetails/?id={mod_id}")
+        case "save":
+            print(f"Saved {cody.save()}.")
+        case "time":
+            print(cody.game_time(args.to or ""))
+        case "settle":
+            cody.settle()
+            print("The water is settling.")
+        case "say":
+            cody.say(" ".join(args.text))
+            print("Sent.")
+        case "kick":
+            cody.kick(args.player)
+            print(f"Kicked {args.player}.")
         case "storage-key":
             print(cody.storage_key())
         case "backup":

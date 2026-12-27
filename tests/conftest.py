@@ -13,7 +13,7 @@ class FakeServer:
 
     def __init__(self, cody, flavour, broken):
         self.cody, self.flavour, self.broken = cody, flavour, broken
-        self.up, self.online, self.lines = False, [], []
+        self.up, self.online, self.lines, self.typed = False, [], [], []
         self.started = datetime(2026, 1, 1, tzinfo=UTC)
 
     def running(self):
@@ -27,6 +27,15 @@ class FakeServer:
 
     def players(self):
         return self.online
+
+    def type(self, command):
+        self.typed.append(command)
+        if command.startswith("kick ") and command[5:] in self.online:
+            self.online.remove(command[5:])
+
+    def ask(self, command, answer):
+        self.type(command)
+        return "12:00 PM"
 
     def usage(self):
         return {"cpu": 12.4, "memory": 1.5 * 1024 ** 3}

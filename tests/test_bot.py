@@ -344,6 +344,38 @@ async def test_deleting_asks_first_and_is_owner_only(bot, cody):
     assert "Deleted Home" in done.text and cody.store.all() == []
 
 
+async def test_console_commands_reach_the_running_game(bot, cody, monkeypatch):
+    monkeypatch.setattr("guidecody.core.time.sleep", lambda seconds: None)
+    monkeypatch.setattr(cody, "_save_now", lambda server: server.type("save"))
+    assert "Nothing is running" in (await run(bot, "time", to="noon")).text
+    await new_world(bot, "Home")
+    await run(bot, "start", world="home")
+    server = cody.server("vanilla")
+    seen = await run(bot, "time")
+    assert "It's 12:00 PM" in seen.text and seen.seen[-1][1]
+    changed = await run(bot, "time", to="noon")
+    assert "now noon" in changed.text and "Asked for by Bea" in changed.text and not changed.seen[-1][1]
+    assert "settling" in (await run(bot, "settle")).text
+    assert "Saved Home" in (await run(bot, "save")).text
+    assert "Sent" in (await run(bot, "say", message="Boss\nexit *time*")).text
+    assert server.typed == ["time", "noon", "time", "settle", "save", "say Bea: Boss exit *time*"]
+
+
+async def test_kicking_is_owner_only_and_picks_from_who_is_online(bot, cody, monkeypatch):
+    monkeypatch.setattr("guidecody.core.time.sleep", lambda seconds: None)
+    await new_world(bot, "Home")
+    await run(bot, "start", world="home")
+    assert "Nobody is online" in (await run(bot, "kick", Recorder(bot, user_id=OWNER))).text
+    cody.server("vanilla").online = ["Ryan", "Red Potion"]
+    assert "Only the server's owner" in (await run(bot, "kick")).text
+    who = await run(bot, "kick", Recorder(bot, user_id=OWNER))
+    menu = next(item for item in who.seen[-1][2].children if isinstance(item, ui.Menu))
+    assert [option.label for option in menu.options] == ["Ryan", "Red Potion"]
+    done = Recorder(bot, user_id=OWNER, pressed=True)
+    await menu.action(done, "Red Potion")
+    assert "Kicked Red Potion" in done.text and cody.server("vanilla").online == ["Ryan"]
+
+
 async def test_storage_key_is_private_and_owner_only(bot, cody):
     await new_world(bot, "Home")
     await run(bot, "start", world="home")
@@ -398,7 +430,7 @@ async def test_service_needs_the_token_and_hides_private_methods(bot):
 async def test_commands_and_panel_are_valid_for_discord(bot):
     names = {c.name for c in bot.tree.get_commands()}
     assert names == {"panel", "status", "health", "start", "stop", "password", "backup", "restore", "update",
-                     "world", "mods", "news"}
+                     "world", "mods", "news", "save", "time", "settle", "say", "kick"}
     for command in bot.tree.get_commands():
         command.to_dict(bot.tree)
     assert ui.Panel().is_persistent()

@@ -16,6 +16,8 @@ from guidecody.servers import Server, connect
 from guidecody.settings import Settings, give_to_server
 from guidecody.worlds import DIFFICULTIES, FLAVOURS, SIZES, World, WorldStore, clean_line, now, slug_of
 
+TIMES = ("dawn", "noon", "dusk", "midnight")  # Each is a console command of its own.
+
 
 def server_config(settings: Settings, world: World, world_file: str) -> str:
     lines = [f"world={world_file}", f"worldname={world.name}", "port=7777",
@@ -98,13 +100,55 @@ class GuideCody:
 
     def storage_key(self) -> str:
         """Magic Storage prints this once per server run, when someone first types /msreqop in the game."""
-        active = self.active()
-        if not active:
-            raise GuideCodyError("Nothing is running.")
-        for line in active[0].log_of_this_run():
+        for line in self._running()[0].log_of_this_run():
             if found := re.search(r"Server Operator/Administrator Key: (\w+)", line):
                 return found[1]
         raise GuideCodyError("There is no key yet. Join the world, type /msreqop in the game's chat, then try again.")
+
+    # The running game
+
+    def _running(self) -> tuple[Server, World]:
+        active = self.active()
+        if not active:
+            raise GuideCodyError("Nothing is running.")
+        return active
+
+    def save(self) -> str:
+        with self.lock():
+            server, world = self._running()
+            self._save_now(server)
+            return world.name
+
+    def game_time(self, to: str = "") -> str:
+        """The time in the game, after changing it to one of TIMES if asked."""
+        if to and to not in TIMES:
+            raise GuideCodyError(f"Choose one of: {', '.join(TIMES)}.")
+        with self.lock():
+            server, _ = self._running()
+            if to:
+                server.type(to)
+            return server.ask("time", r"Time: (\d+:\d+ [AP]M)")
+
+    def settle(self) -> None:
+        with self.lock():
+            self._running()[0].ask("settle", "(water to settle)")
+
+    def say(self, text: str) -> None:
+        text = "".join(c for c in " ".join(text.split()) if c.isprintable())  # Some emoji hold unprintable parts.
+        with self.lock():
+            self._running()[0].ask(f"say {text}", "(<Server>)")
+
+    def kick(self, player: str) -> None:
+        with self.lock():
+            server, _ = self._running()
+            if player not in server.players():
+                raise GuideCodyError(f"{player} isn't online.")
+            server.type(f"kick {player}")
+            for _ in range(5):  # The server says nothing about a kick, so look who is left.
+                time.sleep(1)
+                if player not in server.players():
+                    return
+            raise GuideCodyError(f"{player} is still online.")
 
     # Changing
 
@@ -175,10 +219,7 @@ class GuideCody:
 
     def stop(self, force: bool = False) -> World:
         with self.lock():
-            active = self.active()
-            if not active:
-                raise GuideCodyError("Nothing is running.")
-            server, world = active
+            server, world = self._running()
             self._refuse_if_busy(server, force)
             server.stop()
             return world
@@ -262,7 +303,7 @@ class GuideCody:
             if any(done in line for line in server.log(asked)):
                 time.sleep(1)
                 return
-        raise GuideCodyError("The server didn't confirm the save, so no backup was made.")
+        raise GuideCodyError("The server didn't confirm the save.")
 
     def _start(self, world: World) -> World:
         if world.mods:

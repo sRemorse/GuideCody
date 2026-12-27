@@ -13,6 +13,7 @@ from guidecody.cli import main
 from guidecody.core import server_config
 from guidecody.mods import parse_ids, read_tmod
 from guidecody.runtimes import display_version, newest_vanilla, normalise_version
+from guidecody.servers import Server
 
 
 def world_text(cody, slug):
@@ -339,3 +340,18 @@ def test_help_lists_every_command(arguments, monkeypatch, capsys):
         assert stop.code == 0
     shown = capsys.readouterr().out
     assert "upgrade" in shown and "start a world" in shown and "    serve " not in shown
+
+
+def test_a_line_break_never_reaches_the_console():
+    server = object.__new__(Server)
+    with pytest.raises(GuideCodyError, match="line breaks"):
+        server.type("say hi\nexit-nosave")
+
+
+def test_time_can_be_shown_without_changing_it(cody, monkeypatch, capsys):
+    cody.create("Home", "vanilla")
+    cody.start("home")
+    monkeypatch.setattr("guidecody.cli.GuideCody", lambda: cody)
+    monkeypatch.setattr("sys.argv", ["guidecody", "time"])
+    assert main() == 0 and capsys.readouterr().out == "12:00 PM\n"
+    assert cody.server("vanilla").typed == ["time"]

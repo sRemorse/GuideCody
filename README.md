@@ -45,6 +45,11 @@ panel. These commands do the same things:
 | `/status` | What is running, who is online, how to join and when the world was last saved |
 | `/health` | CPU, memory, disk space, and the size of the worlds and backups |
 | `/start`, `/stop` | Start a saved world, or save and stop. Stopping asks first if people are playing |
+| `/save` | Save the running world now |
+| `/time` | See the time in the game, or change it to dawn, noon, dusk or midnight |
+| `/settle` | Make water settle |
+| `/say` | Send a message to everyone in the game, with your name |
+| `/kick` | Disconnect a player, who can join again. Owner only |
 | `/world create`, `/world list` | Create a world in a pop-up, or browse saved ones |
 | `/world delete` | Delete a world after asking, keeping a last backup. Owner only |
 | `/world import` | Upload a world made in singleplayer |
@@ -70,6 +75,7 @@ The owner is whoever owns the Discord server, unless `DISCORD_OWNER_ID` says oth
 | `guidecody import < world.zip` | Add a world made in singleplayer; put a name before `<` to rename it |
 | `guidecody start my-world` | Start a world and stop any other |
 | `guidecody stop` | Save and stop |
+| `guidecody save`, `time noon`, `settle`, `say Hello`, `kick Bea` | Act on the running game |
 | `guidecody password my-world` | Set or clear the password |
 | `guidecody mods modded 2824688072 2824688266` | Replace a world's mods, by Workshop ID or link |
 | `guidecody storage-key` | Magic Storage's admin key, after typing `/msreqop` in the game |

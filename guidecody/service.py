@@ -36,6 +36,21 @@ class Methods:
     def storage_key(self):
         return self._cody.storage_key()
 
+    def save(self):
+        return self._cody.save()
+
+    def game_time(self, to: str = ""):
+        return self._cody.game_time(to)
+
+    def settle(self):
+        return self._cody.settle()
+
+    def say(self, text: str):
+        return self._cody.say(text)
+
+    def kick(self, player: str):
+        return self._cody.kick(player)
+
     def worlds(self):
         return [asdict(world) for world in self._cody.store.all()]
 

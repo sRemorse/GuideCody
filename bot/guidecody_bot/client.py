@@ -195,6 +195,30 @@ def add_commands(tree: Tree) -> None:
     async def stop(interaction: discord.Interaction):
         await ui.stop_world(interaction)
 
+    @tree.command(description="Save the running world now")
+    async def save(interaction: discord.Interaction):
+        await ui.save_world(interaction)
+
+    @tree.command(description="See or change the time in the game")
+    @app_commands.choices(to=[app_commands.Choice(name=t.capitalize(), value=t)
+                              for t in ("dawn", "noon", "dusk", "midnight")])
+    @app_commands.describe(to="Leave this out to only see the time")
+    async def time(interaction: discord.Interaction, to: str = ""):
+        await ui.game_time(interaction, to)
+
+    @tree.command(description="Make water in the running world settle, which can reduce lag")
+    async def settle(interaction: discord.Interaction):
+        await ui.settle_water(interaction)
+
+    @tree.command(description="Send a message to everyone in the game")
+    async def say(interaction: discord.Interaction, message: app_commands.Range[str, 1, 200]):
+        await ui.say_in_game(interaction, message)
+
+    @tree.command(description="Disconnect a player from the game (owner only)")
+    @owner_only
+    async def kick(interaction: discord.Interaction):
+        await ui.pick_player_to_kick(interaction)
+
     @tree.command(description="Set or clear a world's password")
     @pick
     async def password(interaction: discord.Interaction, world: str):

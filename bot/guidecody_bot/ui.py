@@ -258,6 +258,52 @@ async def back_up(interaction, name: str) -> None:
     await say(interaction, Card(GuideEmbed("Backed up", f"Saved as `{made}`.", OK)))
 
 
+async def save_world(interaction) -> None:
+    await interaction.response.defer(ephemeral=True)
+    name = await interaction.client.manager.call("save")
+    await say(interaction, Card(GuideEmbed(f"Saved {esc(name)}", style=OK)))
+    await interaction.client.refresh()
+
+
+async def game_time(interaction, to: str) -> None:
+    await interaction.response.defer(ephemeral=not to)
+    clock = await interaction.client.manager.call("game_time", to=to)
+    if to:
+        return await announce(interaction, GuideEmbed(f"It's now {to} in the game", style=OK))
+    await say(interaction, Card(GuideEmbed(f"It's {clock} in the game")))
+
+
+async def settle_water(interaction) -> None:
+    await interaction.response.defer()
+    await interaction.client.manager.call("settle")
+    await announce(interaction, GuideEmbed("The water is settling", style=OK))
+
+
+async def say_in_game(interaction, text: str) -> None:
+    await interaction.response.defer(ephemeral=True)
+    await interaction.client.manager.call("say", text=f"{interaction.user.display_name}: {text}")
+    await say(interaction, Card(GuideEmbed("Sent to the game", esc(text), OK)))
+
+
+async def pick_player_to_kick(interaction) -> None:
+    await interaction.response.defer(ephemeral=True)
+    status = await interaction.client.manager.call("status")
+    if not status["running"] or not status["players"]:
+        return await say(interaction, Card(GuideEmbed("Nobody is online", style=IDLE)))
+
+    async def kick(press, player):
+        if not is_owner(press):
+            raise ManagerError("Only the owner can kick players.")
+        await press.response.defer(ephemeral=True)
+        await press.client.manager.call("kick", player=player)
+        await say(press, Card(GuideEmbed(f"Kicked {esc(player)}", "They can join again whenever they like.", OK)))
+        await press.client.refresh()
+
+    names = [discord.SelectOption(label=name) for name in dict.fromkeys(status["players"][:25])]
+    await say(interaction, Card(GuideEmbed("Kick a player", "This disconnects them right away.", ASK),
+                                Menu("Choose a player", names, kick)))
+
+
 async def set_news(interaction, on: bool) -> None:
     await interaction.response.defer(ephemeral=True)
     if on:

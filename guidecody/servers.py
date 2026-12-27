@@ -9,6 +9,7 @@ import docker.errors
 
 from guidecody import GuideCodyError
 from guidecody.health import container_usage
+from guidecody.worlds import clean_line
 
 
 class Server:
@@ -56,6 +57,8 @@ class Server:
         return self.log(self.started_at())
 
     def type(self, command: str) -> None:
+        # A line break would make the rest another command.
+        command = clean_line(command, "console command", 500)
         # The command is an argument, never part of the script, so it can't run anything.
         code, output = self.container.exec_run(
             ["bash", "-c", 'printf "%s\\n" "$1" > /tmp/console', "type", command])
@@ -75,6 +78,17 @@ class Server:
 
     def tail(self, since: datetime) -> str:
         return "\n".join([line for line in self.log(since) if line][-15:])
+
+    def ask(self, command: str, answer: str) -> str:
+        """Type a command and return the first group of the line that answers it."""
+        asked = datetime.now(UTC)
+        self.type(command)
+        for _ in range(40):
+            time.sleep(0.25)
+            for line in self.log(asked):
+                if found := re.search(answer, line):
+                    return found[1]
+        raise GuideCodyError("The server didn't answer.")
 
     def players(self) -> list[str]:
         """Who is online, by asking the server and reading its answer."""
